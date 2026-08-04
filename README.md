@@ -41,9 +41,17 @@ or the published assets will 404.
 
 The Supabase publishable key in `src/supabase.js` is intentionally committed:
 it is the client-side key, and row-level security is what actually guards the
-data. Every table is restricted to `authenticated`, so a valid session is
-required to read or write anything. The service-role key is never used in this
-repository.
+data. The service-role key is never used in this repository.
+
+Row-level security is pinned to a single owner account — the policies test
+`auth.uid()` against one specific user id, so merely holding a valid session is
+**not** sufficient. This is deliberate: the Supabase project allows public
+sign-ups, and without the pin anyone who registered would inherit the
+`authenticated` role and with it full access to the data.
+
+If the owner account is ever deleted and recreated, its user id changes and the
+three `owner_all_*` policies must be updated to match, or the app will sign in
+successfully but show no data.
 
 Applications and settings are cached in `localStorage`, so the app still renders
 its last known state when Supabase is unreachable — it shows "Offline — local
