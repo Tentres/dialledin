@@ -1,0 +1,15 @@
+/* App-level chrome on top of the Nocturne system (ported from the design
+   reference's helmet styles). */
+@keyframes jat-spin { to { transform: rotate(360deg); } }
+body { min-height: 100vh; }
+a:hover { color: var(--color-accent-300); }
+
+/* Phone layout: the reference is a 1160px desktop design; below tablet width
+   the fixed grids stack so the installed PWA stays usable. */
+@media (max-width: 760px) {
+  .nav { flex-wrap: wrap; row-gap: var(--space-2); }
+  .dash-grid { grid-template-columns: 1fr !important; }
+  .stat-grid { grid-template-columns: repeat(2, 1fr) !important; }
+  .info-grid { grid-template-columns: 1fr !important; }
+  .table-wrap { overflow-x: auto; }
+}
