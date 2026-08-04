@@ -57,6 +57,31 @@ Applications and settings are cached in `localStorage`, so the app still renders
 its last known state when Supabase is unreachable — it shows "Offline — local
 only" in that case. Signing out clears the cache.
 
+## Edge Functions
+
+Two Supabase Edge Functions live in `supabase/functions/`. Both keep third-party
+API keys server-side; neither key is ever sent to the browser.
+
+| Function | Invoked by | Auth |
+| --- | --- | --- |
+| `analyse-jd` | The app, when you click "Analyse description" | Validates the caller's Supabase session **and** checks it belongs to the owner |
+| `nudge` | pg_cron, every 5 minutes | Platform JWT gate; pg_cron presents the service-role key |
+
+`analyse-jd` runs with `verify_jwt = false` because the platform's JWT gate
+rejects the browser's unauthenticated CORS preflight. The in-function check
+replaces it and is stricter — the platform gate only proves *a* valid token,
+while the function also pins the user id.
+
+`nudge` is called on a fixed interval and decides for itself whether the current
+Europe/London time falls inside a configured nudge window. Keeping that decision
+in the function rather than the cron expression means the schedule follows
+`settings.nudges` without rescheduling the job, and BST/GMT transitions are
+handled by the timezone database. `WINDOW_MINUTES` must stay equal to the cron
+interval, or a single nudge time will fire more than once.
+
+Required secrets (set under Edge Functions → Secrets):
+`ANTHROPIC_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
+
 ## Structure
 
 | Path | Purpose |
