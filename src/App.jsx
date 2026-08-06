@@ -19,12 +19,36 @@ function fill(existing, incoming) {
   return String(existing ?? '').trim() ? existing : (incoming ?? '')
 }
 
+// Claude reads PDFs and images directly, so these need no conversion — the
+// bytes go up as-is and the model does its own page rendering.
+const DIRECT_MEDIA = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/gif']
+const DOCX_MEDIA = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
+
+function readAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '')
+    reader.onerror = () => reject(new Error('Could not read that file'))
+    reader.readAsDataURL(file)
+  })
+}
+
+// Word isn't a format the model accepts, so it's flattened to text here.
+// mammoth is loaded on demand — it is ~200 kB and most uploads are PDFs.
+async function docxToText(file) {
+  const mammoth = await import('mammoth/mammoth.browser.js')
+  const { value } = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() })
+  return value
+}
+
 export default class App extends React.Component {
   state = {
     view: 'dash', apps: [], settings: { quota: null, nudges: '10:00, 13:30, 17:00' },
     filter: 'All', calYear: new Date().getFullYear(), calMonth: new Date().getMonth(),
     showAdd: false, showSettings: false, editingId: null,
-    form: {}, analysing: false, analyseStatus: '',
+    form: {}, analysing: false, analyseStatus: '', attachment: null,
+    statusScan: null, statusPicks: {}, applyingStatus: false,
     sponsorTotal: 0, cloud: 'connecting', csvStatus: '', csvBusy: false,
     sponsorCandidates: [], sponsorChecked: false, sponsorPicked: null,
     notifPerm: (typeof Notification !== 'undefined') ? Notification.permission : 'unsupported',
@@ -211,10 +235,17 @@ export default class App extends React.Component {
   // ---------- AI analysis (Anthropic via Supabase Edge Function) ----------
   async analyse() {
     const text = (this.state.form.pasted || '').trim()
-    if (text.length < 40) { this.setState({ analyseStatus: 'Paste the posting and any notes of your own first.' }); return }
-    this.setState({ analysing: true, analyseStatus: 'Reading it…' })
+    const attachment = this.state.attachment
+    if (!attachment && text.length < 40) {
+      this.setState({ analyseStatus: 'Paste the posting, or attach a file, first.' })
+      return
+    }
+    this.setState({ analysing: true, analyseStatus: attachment ? `Reading ${attachment.name}…` : 'Reading it…' })
     try {
-      const { data: j, error } = await supabase.functions.invoke('analyse-jd', { body: { text } })
+      const body = attachment
+        ? { text, file: { data: attachment.data, mediaType: attachment.mediaType } }
+        : { text }
+      const { data: j, error } = await supabase.functions.invoke('analyse-jd', { body })
       if (error) throw error
       if (!j || j.error) throw new Error(j?.error || 'Empty response')
 
@@ -258,6 +289,112 @@ export default class App extends React.Component {
         analyseStatus: `Analysis failed (${err?.message || 'unknown error'}) — fill the fields manually or retry.`,
       })
     }
+  }
+
+  // --- attachments ---
+  onPickFile = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      this.setState({ analyseStatus: 'That file is larger than 8 MB.' })
+      return
+    }
+
+    try {
+      if (DIRECT_MEDIA.includes(file.type)) {
+        this.setState({
+          attachment: { name: file.name, mediaType: file.type, data: await readAsBase64(file) },
+          analyseStatus: '',
+        })
+        return
+      }
+      if (file.type === DOCX_MEDIA || file.name.toLowerCase().endsWith('.docx')) {
+        this.setState({ analyseStatus: 'Reading the Word document…' })
+        const extracted = (await docxToText(file)).trim()
+        if (!extracted) {
+          this.setState({ analyseStatus: 'That document appears to be empty.' })
+          return
+        }
+        // Flattened to text, so it joins whatever is already in the box.
+        const pasted = [this.state.form.pasted, extracted].filter(Boolean).join('\n\n')
+        this.setState({
+          form: { ...this.state.form, pasted },
+          analyseStatus: `Pulled ${extracted.length.toLocaleString()} characters out of ${file.name}.`,
+        })
+        return
+      }
+      this.setState({ analyseStatus: `Can't read ${file.type || 'that file type'}. Use PDF, an image, or .docx.` })
+    } catch (err) {
+      this.setState({ analyseStatus: `Could not read that file (${err?.message || 'unknown error'}).` })
+    }
+  }
+
+  clearAttachment = () => this.setState({ attachment: null })
+
+  // --- status updates read out of email screenshots ---
+  onStatusFile = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      this.setState({ statusScan: { error: 'That file is larger than 8 MB.' } })
+      return
+    }
+    if (!DIRECT_MEDIA.includes(file.type)) {
+      this.setState({ statusScan: { error: 'Upload a PDF or an image of the emails.' } })
+      return
+    }
+
+    this.setState({ statusScan: { loading: true, name: file.name }, statusPicks: {} })
+    try {
+      const data = await readAsBase64(file)
+      const { data: r, error } = await supabase.functions.invoke('parse-status', {
+        body: { file: { data, mediaType: file.type } },
+      })
+      if (error) throw error
+      if (!r || r.error) throw new Error(r?.error || 'Empty response')
+
+      // Anything the model is confident about starts ticked; low-confidence
+      // matches start unticked so approving the batch can't sneak one through.
+      const picks = {}
+      ;(r.updates || []).forEach((u, i) => { picks[i] = u.confidence !== 'low' })
+      this.setState({ statusScan: { ...r, name: file.name }, statusPicks: picks })
+    } catch (err) {
+      this.setState({ statusScan: { error: err?.message || 'Could not read that file' } })
+    }
+  }
+
+  toggleStatusPick = (i) => () =>
+    this.setState(s => ({ statusPicks: { ...s.statusPicks, [i]: !s.statusPicks[i] } }))
+
+  closeStatusScan = () => this.setState({ statusScan: null, statusPicks: {} })
+
+  applyStatusUpdates = async () => {
+    const { statusScan, statusPicks } = this.state
+    const chosen = (statusScan?.updates || []).filter((_, i) => statusPicks[i])
+    if (!chosen.length) { this.closeStatusScan(); return }
+
+    this.setState({ applyingStatus: true })
+    let apps = this.state.apps
+    for (const u of chosen) {
+      const app = apps.find(a => a.id === u.application_id)
+      if (!app) continue
+      const seen = new Set(cleanExtras(app.extras).map(e => e.label.toLowerCase()))
+      const extras = [
+        ...cleanExtras(app.extras),
+        ...cleanExtras(u.extras).filter(e => !seen.has(e.label.toLowerCase())),
+      ]
+      apps = apps.map(a => a.id === u.application_id ? { ...a, status: u.new_status, extras } : a)
+      // Sequential rather than parallel: a handful of rows at most, and a
+      // partial failure is easier to reason about than a racing batch.
+      await supabase.from('applications')
+        .update({ status: u.new_status, extras })
+        .eq('id', u.application_id)
+    }
+    this.persist({ apps, applyingStatus: false, statusScan: null, statusPicks: {} })
   }
 
   // --- extras editing ---
@@ -334,7 +471,7 @@ export default class App extends React.Component {
     this.setState({
       showAdd: true, editingId: id, form: { ...a }, sponsorChecked: !!a.sponsor, sponsorCandidates: [],
       sponsorPicked: a.sponsor && a.sponsor.licensed ? { name: a.sponsor.name, town: a.sponsor.town, routes: a.sponsor.routes } : null,
-      analyseStatus: '',
+      analyseStatus: '', attachment: null,
     })
   }
 
@@ -345,7 +482,7 @@ export default class App extends React.Component {
     await supabase.auth.signOut()
   }
 
-  openAdd = () => this.setState({ showAdd: true, editingId: null, form: { dateApplied: this.todayISO(), extras: [] }, sponsorChecked: false, sponsorCandidates: [], sponsorPicked: null, analyseStatus: '' })
+  openAdd = () => this.setState({ showAdd: true, editingId: null, form: { dateApplied: this.todayISO(), extras: [] }, sponsorChecked: false, sponsorCandidates: [], sponsorPicked: null, analyseStatus: '', attachment: null })
   closeAdd = () => this.setState({ showAdd: false })
 
   onFormInput = (field) => (e) => {
@@ -456,6 +593,7 @@ export default class App extends React.Component {
 
         {S.showAdd && this.renderAddDialog()}
         {S.showSettings && this.renderSettingsDialog(quota)}
+        {S.statusScan && this.renderStatusDialog()}
       </div>
     )
   }
@@ -584,7 +722,13 @@ export default class App extends React.Component {
       <>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 14 }}>
           <h4 style={{ margin: 0 }}>All applications <span style={{ color: 'var(--color-neutral-500)', fontSize: 14 }}>({filtered.length})</span></h4>
-          <div className="seg" style={{ marginLeft: 'auto' }}>
+          <label className="btn btn-secondary" style={{ marginLeft: 'auto', cursor: 'pointer' }}
+            title="Upload a PDF or screenshots of your email to update statuses">
+            <i className="ph ph-envelope-simple" style={{ fontSize: 15 }} />Update from email
+            <input type="file" style={{ display: 'none' }} onChange={this.onStatusFile}
+              accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,application/pdf,image/*" />
+          </label>
+          <div className="seg">
             {['All', ...STATUSES].map(v => (
               <label className="seg-opt" key={v}>
                 <input type="radio" name="fstatus" value={v} checked={S.filter === v} onChange={(e) => this.setState({ filter: e.target.value })} />{v}
@@ -674,13 +818,27 @@ export default class App extends React.Component {
                   placeholder={'Paste the full posting, and add your own notes anywhere in it — "recruiter is Jane, jane@company.com", "sent the data-analyst CV", "found via Sarah". The AI works out what belongs where.'}
                   value={f.pasted || ''} onChange={this.onFormInput('pasted')} />
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <button className="btn btn-primary" onClick={() => this.analyse()} disabled={S.analysing}>
                   {S.analysing
                     ? <i className="ph ph-circle-notch" style={{ fontSize: 15, animation: 'jat-spin 0.8s linear infinite' }} />
                     : <i className="ph ph-sparkle" style={{ fontSize: 15 }} />}
-                  Analyse description
+                  {S.attachment ? 'Analyse file' : 'Analyse description'}
                 </button>
+                <label className="btn btn-secondary" style={{ cursor: 'pointer' }}>
+                  <i className="ph ph-paperclip" style={{ fontSize: 15 }} />Attach file
+                  <input type="file" style={{ display: 'none' }} onChange={this.onPickFile}
+                    accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.docx,application/pdf,image/*" />
+                </label>
+                {S.attachment && (
+                  <span className="tag tag-accent" style={{ gap: 6 }}>
+                    {S.attachment.name}
+                    <button className="btn btn-ghost" title="Remove attachment" onClick={this.clearAttachment}
+                      style={{ padding: 0, color: 'inherit', minHeight: 0 }}>
+                      <i className="ph ph-x" style={{ fontSize: 12 }} />
+                    </button>
+                  </span>
+                )}
                 <span style={{ fontSize: 12, color: 'var(--color-neutral-500)' }}>{S.analyseStatus}</span>
               </div>
               <hr className="hr" style={{ margin: '6px 0' }} />
@@ -767,6 +925,89 @@ export default class App extends React.Component {
             <button className="btn btn-primary" onClick={this.onSave} disabled={!((f.role || '').trim() && (f.company || '').trim())}>
               {editing ? 'Save changes' : 'Add application'}
             </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  renderStatusDialog() {
+    const S = this.state, scan = S.statusScan
+    const updates = scan.updates || []
+    const unmatched = scan.unmatched || []
+    const chosen = updates.filter((_, i) => S.statusPicks[i]).length
+    const quiet = !scan.loading && !scan.error && !updates.length && !unmatched.length
+
+    return (
+      <div className="dialog-backdrop" style={{ zIndex: 50, overflow: 'auto' }}>
+        <div className="dialog" style={{ width: 'min(640px,100%)', maxHeight: '92vh', overflow: 'auto' }}>
+          <div className="dialog-title">Update from email</div>
+
+          {scan.loading && (
+            <div className="dialog-body" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <i className="ph ph-circle-notch" style={{ fontSize: 15, animation: 'jat-spin 0.8s linear infinite' }} />
+              Reading {scan.name}…
+            </div>
+          )}
+
+          {scan.error && <div style={{ fontSize: 13, color: 'var(--color-accent-300)' }}>{scan.error}</div>}
+
+          {quiet && (
+            <div className="dialog-body">
+              {scan.note || `Nothing in ${scan.name} changes any of your application statuses.`}
+            </div>
+          )}
+
+          {updates.length > 0 && (
+            <>
+              <div style={{ fontSize: 13, color: 'var(--color-neutral-300)' }}>
+                Tick what to apply. Nothing is saved until you confirm.
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {updates.map((u, i) => (
+                  <label key={i} className="card"
+                    style={{ background: 'var(--color-neutral-900)', flexDirection: 'row', alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={!!S.statusPicks[i]} onChange={this.toggleStatusPick(i)}
+                      style={{ marginTop: 4, accentColor: 'var(--color-accent)', flex: 'none' }} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 500, fontSize: 14 }}>{u.company} · {u.role}</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '5px 0', flexWrap: 'wrap' }}>
+                        <span className={STATUS_CLASSES[u.current_status] || 'tag tag-neutral'}>{u.current_status}</span>
+                        <i className="ph ph-arrow-right" style={{ fontSize: 12, color: 'var(--color-neutral-500)' }} />
+                        <span className={STATUS_CLASSES[u.new_status] || 'tag tag-neutral'}>{u.new_status}</span>
+                        {u.confidence === 'low' && <span className="tag tag-outline">unsure — check this</span>}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--color-neutral-400)', fontStyle: 'italic' }}>“{u.evidence}”</div>
+                      {cleanExtras(u.extras).length > 0 && (
+                        <div style={{ marginTop: 6, fontSize: 12, color: 'var(--color-neutral-500)' }}>
+                          {cleanExtras(u.extras).map((x, n) => <div key={n}>+ {x.label}: {x.value}</div>)}
+                        </div>
+                      )}
+                    </div>
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
+
+          {unmatched.length > 0 && (
+            <div className="card" style={{ background: 'var(--color-neutral-900)', gap: 4 }}>
+              <div className="card-kicker">Couldn't match these</div>
+              {unmatched.map((u, i) => (
+                <div key={i} style={{ fontSize: 12, color: 'var(--color-neutral-400)' }}>{u.summary} — {u.reason}</div>
+              ))}
+            </div>
+          )}
+
+          <div className="dialog-actions">
+            <button className="btn btn-secondary" onClick={this.closeStatusScan}>
+              {updates.length ? 'Cancel' : 'Close'}
+            </button>
+            {updates.length > 0 && (
+              <button className="btn btn-primary" onClick={this.applyStatusUpdates} disabled={!chosen || S.applyingStatus}>
+                {S.applyingStatus ? 'Applying…' : `Apply ${chosen} change${chosen === 1 ? '' : 's'}`}
+              </button>
+            )}
           </div>
         </div>
       </div>
