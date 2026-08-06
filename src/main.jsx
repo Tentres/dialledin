@@ -7,7 +7,9 @@ import Root from './Root.jsx'
 
 createRoot(document.getElementById('root')).render(<Root />)
 
-if ('serviceWorker' in navigator) {
+// Production only: the worker caches assets cache-first, which in dev shadows
+// every edit behind a stale module until the cache is manually cleared.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(() => {})
   })

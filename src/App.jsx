@@ -6,6 +6,19 @@ const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'S
 const STATUS_CLASSES = { Applied: 'tag tag-neutral', Interview: 'tag tag-accent', Offer: 'tag tag-outline', Rejected: 'tag tag-neutral' }
 const STATUSES = ['Applied', 'Interview', 'Offer', 'Rejected']
 
+// Drop half-typed rows on the way to the database — a label with no value (or
+// the reverse) is a row the user started and abandoned, not data.
+function cleanExtras(extras) {
+  return (Array.isArray(extras) ? extras : [])
+    .map(e => ({ label: String(e?.label ?? '').trim(), value: String(e?.value ?? '').trim() }))
+    .filter(e => e.label && e.value)
+}
+
+// The AI fills gaps; it never overwrites something already typed.
+function fill(existing, incoming) {
+  return String(existing ?? '').trim() ? existing : (incoming ?? '')
+}
+
 export default class App extends React.Component {
   state = {
     view: 'dash', apps: [], settings: { quota: null, nudges: '10:00, 13:30, 17:00' },
@@ -49,6 +62,7 @@ export default class App extends React.Component {
       id: r.id, role: r.role, company: r.company, link: r.link || '', salary: r.salary || '',
       dateApplied: r.date_applied, deadline: r.deadline || '', cvVersion: r.cv_version || '', contact: r.contact || '',
       notes: r.notes || '', status: r.status, aiSummary: r.ai_summary || '', aiSponsorMention: r.ai_sponsor_mention || '', sponsor: r.sponsor,
+      extras: Array.isArray(r.extras) ? r.extras : [],
     }
   }
 
@@ -57,6 +71,7 @@ export default class App extends React.Component {
       role: a.role, company: a.company, link: a.link, salary: a.salary, date_applied: a.dateApplied,
       deadline: a.deadline || null, cv_version: a.cvVersion, contact: a.contact, notes: a.notes, status: a.status,
       ai_summary: a.aiSummary || '', ai_sponsor_mention: a.aiSponsorMention || '', sponsor: a.sponsor,
+      extras: cleanExtras(a.extras),
     }
   }
 
@@ -196,25 +211,69 @@ export default class App extends React.Component {
   // ---------- AI analysis (Anthropic via Supabase Edge Function) ----------
   async analyse() {
     const text = (this.state.form.pasted || '').trim()
-    if (text.length < 40) { this.setState({ analyseStatus: 'Paste the job posting text first.' }); return }
-    this.setState({ analysing: true, analyseStatus: 'Reading the posting…' })
+    if (text.length < 40) { this.setState({ analyseStatus: 'Paste the posting and any notes of your own first.' }); return }
+    this.setState({ analysing: true, analyseStatus: 'Reading it…' })
     try {
-      const { data: j, error } = await supabase.functions.invoke('analyse-jd', { body: { text: text.slice(0, 12000) } })
-      if (error || !j) throw error
+      const { data: j, error } = await supabase.functions.invoke('analyse-jd', { body: { text } })
+      if (error) throw error
+      if (!j || j.error) throw new Error(j?.error || 'Empty response')
+
+      const prev = this.state.form
+      // Contact is one column, so a name and an address are joined for storage.
+      const contact = [j.contact_name, j.contact_email].filter(Boolean).join(' — ')
+      // AI extras append to anything already there; a label the user has
+      // already written wins, so re-analysing never clobbers their edits.
+      const seen = new Set(cleanExtras(prev.extras).map(e => e.label.toLowerCase()))
+      const merged = [
+        ...cleanExtras(prev.extras),
+        ...cleanExtras(j.extras).filter(e => !seen.has(e.label.toLowerCase())),
+      ]
+
       const f = {
-        ...this.state.form,
-        role: j.role || this.state.form.role || '',
-        company: j.company || this.state.form.company || '',
-        salary: j.salary || this.state.form.salary || '',
-        deadline: j.deadline || this.state.form.deadline || '',
-        aiSummary: j.summary || '', aiSponsorMention: j.sponsorship_mention || '',
+        ...prev,
+        role: fill(prev.role, j.role),
+        company: fill(prev.company, j.company),
+        link: fill(prev.link, j.link),
+        salary: fill(prev.salary, j.salary),
+        deadline: fill(prev.deadline, j.deadline),
+        cvVersion: fill(prev.cvVersion, j.cv_version),
+        contact: fill(prev.contact, contact),
+        notes: fill(prev.notes, j.notes),
+        extras: merged,
+        aiSummary: j.summary || '',
+        aiSponsorMention: j.sponsorship_mention || '',
       }
-      this.setState({ form: f, analysing: false, analyseStatus: 'Done — check the fields.' })
+      const added = merged.length - cleanExtras(prev.extras).length
+      this.setState({
+        form: f,
+        analysing: false,
+        analyseStatus: added > 0
+          ? `Done — check the fields. Added ${added} extra field${added === 1 ? '' : 's'}.`
+          : 'Done — check the fields.',
+      })
       this.runSponsorCheck(f.company)
-    } catch {
-      this.setState({ analysing: false, analyseStatus: 'Analysis failed — fill fields manually or retry.' })
+    } catch (err) {
+      this.setState({
+        analysing: false,
+        analyseStatus: `Analysis failed (${err?.message || 'unknown error'}) — fill the fields manually or retry.`,
+      })
     }
   }
+
+  // --- extras editing ---
+  setExtra = (i, key) => (e) => {
+    const extras = [...(this.state.form.extras || [])]
+    extras[i] = { ...extras[i], [key]: e.target.value }
+    this.setState({ form: { ...this.state.form, extras } })
+  }
+
+  addExtra = () => this.setState({
+    form: { ...this.state.form, extras: [...(this.state.form.extras || []), { label: '', value: '' }] },
+  })
+
+  removeExtra = (i) => () => this.setState({
+    form: { ...this.state.form, extras: (this.state.form.extras || []).filter((_, n) => n !== i) },
+  })
 
   // ---------- handlers ----------
   onNav = (view) => (e) => { e.preventDefault(); this.setState({ view }) }
@@ -286,7 +345,7 @@ export default class App extends React.Component {
     await supabase.auth.signOut()
   }
 
-  openAdd = () => this.setState({ showAdd: true, editingId: null, form: { dateApplied: this.todayISO() }, sponsorChecked: false, sponsorCandidates: [], sponsorPicked: null, analyseStatus: '' })
+  openAdd = () => this.setState({ showAdd: true, editingId: null, form: { dateApplied: this.todayISO(), extras: [] }, sponsorChecked: false, sponsorCandidates: [], sponsorPicked: null, analyseStatus: '' })
   closeAdd = () => this.setState({ showAdd: false })
 
   onFormInput = (field) => (e) => {
@@ -307,6 +366,7 @@ export default class App extends React.Component {
       cvVersion: (f.cvVersion || '').trim(), contact: (f.contact || '').trim(), notes: (f.notes || '').trim(),
       status: editing ? (S.apps.find(a => a.id === S.editingId) || {}).status || 'Applied' : 'Applied',
       aiSummary: f.aiSummary || '', aiSponsorMention: f.aiSponsorMention || '', sponsor,
+      extras: cleanExtras(f.extras),
     }
     const apps = editing ? S.apps.map(a => a.id === S.editingId ? rec : a) : [...S.apps, rec]
     this.persist({ apps, showAdd: false })
@@ -600,6 +660,7 @@ export default class App extends React.Component {
   renderAddDialog() {
     const S = this.state, f = S.form, editing = S.editingId != null
     const hasSponsorResult = S.sponsorChecked && !!(f.company || '').trim()
+    const extras = Array.isArray(f.extras) ? f.extras : []
 
     return (
       <div className="dialog-backdrop" style={{ zIndex: 50, overflow: 'auto' }}>
@@ -608,8 +669,10 @@ export default class App extends React.Component {
           {!editing && (
             <>
               <div className="field">
-                <label>Paste the job description — AI fills the fields below</label>
-                <textarea className="input" rows="5" placeholder="Paste the full job posting text here…" value={f.pasted || ''} onChange={this.onFormInput('pasted')} />
+                <label>Paste the job description — and anything else you want recorded</label>
+                <textarea className="input" rows="5"
+                  placeholder={'Paste the full posting, and add your own notes anywhere in it — "recruiter is Jane, jane@company.com", "sent the data-analyst CV", "found via Sarah". The AI works out what belongs where.'}
+                  value={f.pasted || ''} onChange={this.onFormInput('pasted')} />
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <button className="btn btn-primary" onClick={() => this.analyse()} disabled={S.analysing}>
@@ -634,6 +697,37 @@ export default class App extends React.Component {
             <div className="field"><label>Contact person</label><input className="input" placeholder="Name / email" value={f.contact || ''} onChange={this.onFormInput('contact')} /></div>
           </div>
           <div className="field"><label>Notes</label><textarea className="input" rows="2" value={f.notes || ''} onChange={this.onFormInput('notes')} /></div>
+
+          <div className="field">
+            <label>
+              Additional fields
+              {extras.length > 0 && <span style={{ color: 'var(--color-neutral-500)' }}> ({extras.length})</span>}
+            </label>
+            {extras.length === 0 && (
+              <div style={{ fontSize: 12, color: 'var(--color-neutral-500)', marginBottom: 6 }}>
+                Anything the AI finds that doesn't fit the fields above lands here. You can add your own too.
+              </div>
+            )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {extras.map((x, i) => (
+                <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input className="input" style={{ flex: '0 0 34%' }} placeholder="Label"
+                    value={x.label || ''} onChange={this.setExtra(i, 'label')} />
+                  <input className="input" style={{ flex: 1 }} placeholder="Value"
+                    value={x.value || ''} onChange={this.setExtra(i, 'value')} />
+                  <button className="btn btn-ghost btn-icon" style={{ width: 28, height: 28, flex: 'none' }}
+                    title="Remove field" onClick={this.removeExtra(i)}>
+                    <i className="ph ph-trash" style={{ fontSize: 14 }} />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button className="btn btn-ghost" style={{ alignSelf: 'flex-start', marginTop: extras.length ? 6 : 0 }}
+              onClick={this.addExtra}>
+              <i className="ph ph-plus" style={{ fontSize: 13 }} />Add field
+            </button>
+          </div>
+
           {!!f.aiSummary && (
             <div className="card" style={{ background: 'var(--color-neutral-900)', gap: 4 }}>
               <div className="card-kicker">AI read of the posting</div>
