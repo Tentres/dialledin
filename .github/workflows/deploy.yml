@@ -39,3 +39,7 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          # Pages queue delays regularly exceed the action's 10-minute default,
+          # failing runs whose deployment was still progressing. Wait longer.
+          timeout: 1800000
