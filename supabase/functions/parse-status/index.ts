@@ -26,12 +26,63 @@ function corsHeaders(origin: string | null): Record<string, string> {
   }
 }
 
+const nullableString = { anyOf: [{ type: 'string' }, { type: 'null' }] }
+
+const extrasSchema = {
+  type: 'array',
+  description: 'Useful details the email carries — interview date, format, interviewer, next step, rejection reason.',
+  items: {
+    type: 'object',
+    properties: {
+      label: { type: 'string', description: 'Short Title Case label, e.g. "Interview date".' },
+      value: { type: 'string' },
+    },
+    required: ['label', 'value'],
+    additionalProperties: false,
+  },
+}
+
 // The id enum is built from the rows actually fetched, so the model cannot
 // return an application that doesn't exist.
 function buildSchema(ids: number[]) {
   return {
     type: 'object',
     properties: {
+      new_applications: {
+        type: 'array',
+        description:
+          'Applications the email plainly concerns that are NOT in the tracked list — ones applied for before this tracker existed. Reconstruct a record for each.',
+        items: {
+          type: 'object',
+          properties: {
+            company: { type: 'string', description: 'The employer. Take it from the sender domain or signature if the body does not name it.' },
+            role: { type: 'string', description: 'The job title as the email refers to it. Empty string only if genuinely unstated.' },
+            status: { type: 'string', enum: STATUSES, description: 'Where this application now stands, per the email.' },
+            applied_date: {
+              ...nullableString,
+              description:
+                'YYYY-MM-DD. When the application was made, if the email says. Otherwise the date the email was sent, which is the closest honest proxy. Null if neither is visible.',
+            },
+            salary: { ...nullableString, description: 'Quoted verbatim if the email states pay. Usually null.' },
+            location: nullableString,
+            link: nullableString,
+            contact_name: { ...nullableString, description: 'The sender, if a real person rather than a no-reply address.' },
+            contact_email: nullableString,
+            evidence: { type: 'string', description: 'The sentence establishing the status, quoted verbatim.' },
+            confidence: {
+              type: 'string',
+              enum: ['high', 'medium', 'low'],
+              description: 'Low if the company or role had to be inferred rather than read.',
+            },
+            extras: extrasSchema,
+          },
+          required: [
+            'company', 'role', 'status', 'applied_date', 'salary', 'location', 'link',
+            'contact_name', 'contact_email', 'evidence', 'confidence', 'extras',
+          ],
+          additionalProperties: false,
+        },
+      },
       updates: {
         type: 'array',
         description: 'One entry per application whose status the evidence shows has changed.',
@@ -49,19 +100,7 @@ function buildSchema(ids: number[]) {
               enum: ['high', 'medium', 'low'],
               description: 'How certain the match between email and application is. Low if the company matched but the role did not.',
             },
-            extras: {
-              type: 'array',
-              description: 'Useful details the email carries — interview date, format, interviewer, next step, rejection reason.',
-              items: {
-                type: 'object',
-                properties: {
-                  label: { type: 'string', description: 'Short Title Case label, e.g. "Interview date".' },
-                  value: { type: 'string' },
-                },
-                required: ['label', 'value'],
-                additionalProperties: false,
-              },
-            },
+            extras: extrasSchema,
           },
           required: ['application_id', 'new_status', 'evidence', 'confidence', 'extras'],
           additionalProperties: false,
@@ -69,19 +108,20 @@ function buildSchema(ids: number[]) {
       },
       unmatched: {
         type: 'array',
-        description: 'Emails that clearly concern a job application but could not be tied to a row in the list.',
+        description:
+          'Only emails too thin to become a record at all — no identifiable employer, or not about a job application. Anything nameable belongs in new_applications instead.',
         items: {
           type: 'object',
           properties: {
             summary: { type: 'string', description: 'One line on what the email said.' },
-            reason: { type: 'string', description: 'Why it could not be matched.' },
+            reason: { type: 'string', description: 'Why no record could be built from it.' },
           },
           required: ['summary', 'reason'],
           additionalProperties: false,
         },
       },
     },
-    required: ['updates', 'unmatched'],
+    required: ['updates', 'new_applications', 'unmatched'],
     additionalProperties: false,
   }
 }
@@ -96,16 +136,27 @@ Status meanings:
 - Offer: an actual offer of employment.
 - Rejected: explicitly unsuccessful, or the role was withdrawn or filled.
 
+Every email lands in exactly one of three places:
+
+1. updates — the email concerns an application in the tracked list and its status changed.
+2. new_applications — the email plainly concerns a real application that is NOT in the list.
+   The user applied to jobs before building this tracker, so these are expected and wanted.
+   Reconstruct the record from the email: employer, role, resulting status, and any detail
+   the email carries. Read the sender domain and signature, not just the body.
+3. unmatched — only when the email is too thin to build anything from, or is not about a job
+   application at all. Prefer new_applications over unmatched whenever an employer is
+   identifiable; a sparse record is more useful to the user than a discarded one.
+
 Rules:
-- Only report an application whose status genuinely changed. If the evidence matches its
-  current status, report nothing for it.
-- Match on employer and role together. If the company matches but the role does not, or the
-  employer has several tracked roles and the email does not say which, set confidence to low
-  and say so in the evidence rather than guessing.
+- Only report an update whose status genuinely changed. If the evidence matches the current
+  status, report nothing for it.
+- Match on employer and role together. If the company matches a tracked row but the role does
+  not, or the employer has several tracked roles and the email does not say which, set
+  confidence to low and say so in the evidence rather than guessing. Do not create a duplicate
+  new_application for an employer already in the list unless the role is clearly different.
 - Quote the decisive sentence verbatim as evidence. Never paraphrase it.
-- If an email plainly concerns an application you cannot tie to a listed row, put it in
-  unmatched. Do not force a match.
-- Never invent an application. Only ids from the supplied list are valid.`
+- Never invent a tracked application. Only ids from the supplied list are valid for updates.
+- Never invent facts for a new application. Leave a field null rather than guessing at it.`
 
 Deno.serve(async (req: Request) => {
   const cors = corsHeaders(req.headers.get('origin'))
@@ -155,7 +206,12 @@ Deno.serve(async (req: Request) => {
     return json({ error: 'Could not read your applications' }, 500)
   }
   if (!apps?.length) {
-    return json({ updates: [], unmatched: [], note: 'You have no applications to match against yet.' })
+    // The updates schema pins application_id to an enum of real ids, which
+    // cannot be built from an empty list. Log one application by hand first.
+    return json({
+      updates: [], new_applications: [], unmatched: [],
+      note: 'Log one application by hand first — this needs something to match against.',
+    })
   }
 
   const apiKey = Deno.env.get('ANTHROPIC_API_KEY')
@@ -226,6 +282,15 @@ Read the attached email screenshots and tell me which of these changed status.`,
         const app = byId.get(u.application_id)!
         return { ...u, company: app.company, role: app.role, current_status: app.status }
       })
+
+    // Don't offer to create something already tracked under the same employer
+    // and role — the model is told not to, but a duplicate is a costly mistake
+    // to leave to the prompt alone.
+    const existing = new Set(apps.map((a) => `${a.company}|${a.role}`.toLowerCase()))
+    parsed.new_applications = (parsed.new_applications ?? []).filter(
+      (n: { company: string; role: string }) =>
+        n.company && !existing.has(`${n.company}|${n.role}`.toLowerCase()),
+    )
 
     parsed._meta = {
       model: message.model,

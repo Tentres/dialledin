@@ -48,7 +48,7 @@ export default class App extends React.Component {
     filter: 'All', calYear: new Date().getFullYear(), calMonth: new Date().getMonth(),
     showAdd: false, showSettings: false, editingId: null,
     form: {}, analysing: false, analyseStatus: '', attachment: null,
-    statusScan: null, statusPicks: {}, applyingStatus: false,
+    statusScan: null, statusPicks: {}, newPicks: {}, applyingStatus: false,
     sponsorTotal: 0, cloud: 'connecting', csvStatus: '', csvBusy: false,
     sponsorCandidates: [], sponsorChecked: false, sponsorPicked: null,
     notifPerm: (typeof Notification !== 'undefined') ? Notification.permission : 'unsupported',
@@ -77,7 +77,12 @@ export default class App extends React.Component {
   quota() { return Math.max(1, parseInt(this.state.settings.quota ?? 6, 10) || 6) }
   todayISO() { return this.isoOf(new Date()) }
   isoOf(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') }
-  countOn(iso) { return this.state.apps.filter(a => a.dateApplied === iso).length }
+  // Quota and streak measure work done through the tracker on the day. An
+  // application reconstructed from an old email is history, not today's effort,
+  // so importing a backlog must never inflate the ring or manufacture a streak.
+  countOn(iso) {
+    return this.state.apps.filter(a => a.dateApplied === iso && a.source !== 'imported').length
+  }
   fmtDate(iso) { if (!iso) return '—'; const [y, m, d] = iso.split('-'); return d + ' ' + MONTHS_SHORT[+m - 1] + ' ' + String(y).slice(2) }
 
   // ---------- Supabase cloud sync ----------
@@ -87,6 +92,7 @@ export default class App extends React.Component {
       dateApplied: r.date_applied, deadline: r.deadline || '', cvVersion: r.cv_version || '', contact: r.contact || '',
       notes: r.notes || '', status: r.status, aiSummary: r.ai_summary || '', aiSponsorMention: r.ai_sponsor_mention || '', sponsor: r.sponsor,
       extras: Array.isArray(r.extras) ? r.extras : [],
+      source: r.source || 'logged',
     }
   }
 
@@ -96,6 +102,7 @@ export default class App extends React.Component {
       deadline: a.deadline || null, cv_version: a.cvVersion, contact: a.contact, notes: a.notes, status: a.status,
       ai_summary: a.aiSummary || '', ai_sponsor_mention: a.aiSponsorMention || '', sponsor: a.sponsor,
       extras: cleanExtras(a.extras),
+      source: a.source === 'imported' ? 'imported' : 'logged',
     }
   }
 
@@ -361,7 +368,9 @@ export default class App extends React.Component {
       // matches start unticked so approving the batch can't sneak one through.
       const picks = {}
       ;(r.updates || []).forEach((u, i) => { picks[i] = u.confidence !== 'low' })
-      this.setState({ statusScan: { ...r, name: file.name }, statusPicks: picks })
+      const newPicks = {}
+      ;(r.new_applications || []).forEach((n, i) => { newPicks[i] = n.confidence !== 'low' })
+      this.setState({ statusScan: { ...r, name: file.name }, statusPicks: picks, newPicks })
     } catch (err) {
       this.setState({ statusScan: { error: err?.message || 'Could not read that file' } })
     }
@@ -370,16 +379,23 @@ export default class App extends React.Component {
   toggleStatusPick = (i) => () =>
     this.setState(s => ({ statusPicks: { ...s.statusPicks, [i]: !s.statusPicks[i] } }))
 
-  closeStatusScan = () => this.setState({ statusScan: null, statusPicks: {} })
+  toggleNewPick = (i) => () =>
+    this.setState(s => ({ newPicks: { ...s.newPicks, [i]: !s.newPicks[i] } }))
+
+  closeStatusScan = () => this.setState({ statusScan: null, statusPicks: {}, newPicks: {} })
 
   applyStatusUpdates = async () => {
-    const { statusScan, statusPicks } = this.state
-    const chosen = (statusScan?.updates || []).filter((_, i) => statusPicks[i])
-    if (!chosen.length) { this.closeStatusScan(); return }
+    const { statusScan, statusPicks, newPicks } = this.state
+    const chosenUpdates = (statusScan?.updates || []).filter((_, i) => statusPicks[i])
+    const chosenNew = (statusScan?.new_applications || []).filter((_, i) => newPicks[i])
+    if (!chosenUpdates.length && !chosenNew.length) { this.closeStatusScan(); return }
 
     this.setState({ applyingStatus: true })
     let apps = this.state.apps
-    for (const u of chosen) {
+
+    // Sequential rather than parallel: a handful of rows at most, and a partial
+    // failure is far easier to reason about than a racing batch.
+    for (const u of chosenUpdates) {
       const app = apps.find(a => a.id === u.application_id)
       if (!app) continue
       const seen = new Set(cleanExtras(app.extras).map(e => e.label.toLowerCase()))
@@ -388,13 +404,30 @@ export default class App extends React.Component {
         ...cleanExtras(u.extras).filter(e => !seen.has(e.label.toLowerCase())),
       ]
       apps = apps.map(a => a.id === u.application_id ? { ...a, status: u.new_status, extras } : a)
-      // Sequential rather than parallel: a handful of rows at most, and a
-      // partial failure is easier to reason about than a racing batch.
       await supabase.from('applications')
         .update({ status: u.new_status, extras })
         .eq('id', u.application_id)
     }
-    this.persist({ apps, applyingStatus: false, statusScan: null, statusPicks: {} })
+
+    for (const n of chosenNew) {
+      const rec = {
+        role: (n.role || '').trim(), company: (n.company || '').trim(),
+        link: n.link || '', salary: n.salary || '',
+        // Falls back to the scan date only if the email carried no date at all.
+        // Marked imported either way, so a wrong guess can't affect the quota.
+        dateApplied: n.applied_date || this.todayISO(),
+        deadline: '', cvVersion: '',
+        contact: [n.contact_name, n.contact_email].filter(Boolean).join(' — '),
+        notes: n.evidence ? `From email: “${n.evidence}”` : '',
+        status: n.status || 'Applied',
+        aiSummary: '', aiSponsorMention: '', sponsor: null,
+        extras: cleanExtras(n.extras), source: 'imported',
+      }
+      const { data } = await supabase.from('applications').insert(this.toRow(rec)).select()
+      apps = [...apps, data?.[0] ? this.fromRow(data[0]) : { ...rec, id: Date.now() + Math.random() }]
+    }
+
+    this.persist({ apps, applyingStatus: false, statusScan: null, statusPicks: {}, newPicks: {} })
   }
 
   // --- extras editing ---
@@ -717,11 +750,17 @@ export default class App extends React.Component {
     const S = this.state
     const sorted = [...S.apps].sort((x, y) => (y.dateApplied || '').localeCompare(x.dateApplied || '') || (y.id - x.id))
     const filtered = (S.filter === 'All' ? sorted : sorted.filter(a => a.status === S.filter)).map(this.decorate)
+    const importedCount = filtered.filter(a => a.source === 'imported').length
 
     return (
       <>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 14 }}>
-          <h4 style={{ margin: 0 }}>All applications <span style={{ color: 'var(--color-neutral-500)', fontSize: 14 }}>({filtered.length})</span></h4>
+          <h4 style={{ margin: 0 }}>
+            All applications{' '}
+            <span style={{ color: 'var(--color-neutral-500)', fontSize: 14 }}>
+              ({filtered.length}{importedCount > 0 && `, ${importedCount} from email`})
+            </span>
+          </h4>
           <label className="btn btn-secondary" style={{ marginLeft: 'auto', cursor: 'pointer' }}
             title="Upload a PDF or screenshots of your email to update statuses">
             <i className="ph ph-envelope-simple" style={{ fontSize: 15 }} />Update from email
@@ -743,6 +782,11 @@ export default class App extends React.Component {
               {filtered.map(a => (
                 <tr key={a.id}>
                   <td style={{ fontWeight: 500 }}>
+                    {a.source === 'imported' && (
+                      <i className="ph ph-envelope-simple"
+                        title="Reconstructed from an email — not logged through the tracker, and not counted toward a daily quota"
+                        style={{ fontSize: 13, color: 'var(--color-neutral-500)', marginRight: 5 }} />
+                    )}
                     {a.role}
                     {a.link && <> <a href={a.link} target="_blank" rel="noopener noreferrer" title="Open posting"><i className="ph ph-arrow-square-out" style={{ fontSize: 13 }} /></a></>}
                   </td>
@@ -934,9 +978,12 @@ export default class App extends React.Component {
   renderStatusDialog() {
     const S = this.state, scan = S.statusScan
     const updates = scan.updates || []
+    const newApps = scan.new_applications || []
     const unmatched = scan.unmatched || []
-    const chosen = updates.filter((_, i) => S.statusPicks[i]).length
-    const quiet = !scan.loading && !scan.error && !updates.length && !unmatched.length
+    const chosenUpdates = updates.filter((_, i) => S.statusPicks[i]).length
+    const chosenNew = newApps.filter((_, i) => S.newPicks[i]).length
+    const chosen = chosenUpdates + chosenNew
+    const quiet = !scan.loading && !scan.error && !updates.length && !newApps.length && !unmatched.length
 
     return (
       <div className="dialog-backdrop" style={{ zIndex: 50, overflow: 'auto' }}>
@@ -990,9 +1037,44 @@ export default class App extends React.Component {
             </>
           )}
 
+          {newApps.length > 0 && (
+            <>
+              <hr className="hr" style={{ margin: '4px 0' }} />
+              <div>
+                <div style={{ fontSize: 13, color: 'var(--color-neutral-300)' }}>
+                  Not in your tracker — applied for before you built it. Add them?
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--color-neutral-500)', marginTop: 3 }}>
+                  These are recorded as history, so they won't count toward today's quota or your streak.
+                </div>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {newApps.map((n, i) => (
+                  <label key={i} className="card"
+                    style={{ background: 'var(--color-neutral-900)', flexDirection: 'row', alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={!!S.newPicks[i]} onChange={this.toggleNewPick(i)}
+                      style={{ marginTop: 4, accentColor: 'var(--color-accent)', flex: 'none' }} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span style={{ fontWeight: 500, fontSize: 14 }}>{n.company}{n.role ? ` · ${n.role}` : ''}</span>
+                        <span className={STATUS_CLASSES[n.status] || 'tag tag-neutral'}>{n.status}</span>
+                        {n.confidence === 'low' && <span className="tag tag-outline">unsure — check this</span>}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--color-neutral-500)', margin: '4px 0' }}>
+                        {[n.applied_date ? `applied ${this.fmtDate(n.applied_date)}` : 'no date in the email',
+                          n.location, n.salary].filter(Boolean).join(' · ')}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--color-neutral-400)', fontStyle: 'italic' }}>“{n.evidence}”</div>
+                    </div>
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
+
           {unmatched.length > 0 && (
             <div className="card" style={{ background: 'var(--color-neutral-900)', gap: 4 }}>
-              <div className="card-kicker">Couldn't match these</div>
+              <div className="card-kicker">Couldn't use these</div>
               {unmatched.map((u, i) => (
                 <div key={i} style={{ fontSize: 12, color: 'var(--color-neutral-400)' }}>{u.summary} — {u.reason}</div>
               ))}
@@ -1001,9 +1083,9 @@ export default class App extends React.Component {
 
           <div className="dialog-actions">
             <button className="btn btn-secondary" onClick={this.closeStatusScan}>
-              {updates.length ? 'Cancel' : 'Close'}
+              {updates.length || newApps.length ? 'Cancel' : 'Close'}
             </button>
-            {updates.length > 0 && (
+            {(updates.length > 0 || newApps.length > 0) && (
               <button className="btn btn-primary" onClick={this.applyStatusUpdates} disabled={!chosen || S.applyingStatus}>
                 {S.applyingStatus ? 'Applying…' : `Apply ${chosen} change${chosen === 1 ? '' : 's'}`}
               </button>
