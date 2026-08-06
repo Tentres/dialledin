@@ -81,10 +81,14 @@ Deno.serve(async () => {
 
   const quota = Math.max(1, Number(settings.quota) || 6)
 
+  // Only work logged through the tracker counts toward the day's quota —
+  // records reconstructed from old emails (source='imported') are history,
+  // and must not silence a nudge the user still needs.
   const { count, error: countError } = await supabase
     .from('applications')
     .select('id', { count: 'exact', head: true })
     .eq('date_applied', now.date)
+    .neq('source', 'imported')
   if (countError) {
     console.error('application count failed', countError)
     return json({ sent: false, reason: 'count unavailable' }, 500)

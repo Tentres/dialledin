@@ -592,7 +592,10 @@ export default class App extends React.Component {
   render() {
     const S = this.state, quota = this.quota()
     const todayIso = this.todayISO()
-    const today = S.apps.filter(a => a.dateApplied === todayIso)
+    // Same exclusion as countOn: a record reconstructed from an email whose
+    // date fell back to today is history arriving late, not today's work, so
+    // it belongs in neither the ring nor the Today list.
+    const today = S.apps.filter(a => a.dateApplied === todayIso && a.source !== 'imported')
     const done = today.length
 
     return (
