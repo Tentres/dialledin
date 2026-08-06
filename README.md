@@ -64,8 +64,27 @@ API keys server-side; neither key is ever sent to the browser.
 
 | Function | Invoked by | Auth |
 | --- | --- | --- |
-| `analyse-jd` | The app, when you click "Analyse description" | Validates the caller's Supabase session **and** checks it belongs to the owner |
+| `analyse-jd` | The app, when you click "Analyse" | Validates the caller's Supabase session **and** checks it belongs to the owner |
+| `parse-status` | The app, on "Update from email" | Same owner check |
 | `nudge` | pg_cron, every 5 minutes | Platform JWT gate; pg_cron presents the service-role key |
+
+`analyse-jd` takes pasted text, an uploaded file, or both, and returns a
+structured-output extraction. Text uses Haiku 4.5; files use Sonnet 5, because
+misreading a scan costs more than misreading pasted text. PDFs and images are
+sent to Claude directly — it renders pages itself, so there is no OCR step.
+Word files have no native support and are flattened to text in the browser by
+`mammoth`, dynamically imported so its ~491 kB only loads if a `.docx` is
+picked.
+
+Anything with no matching column lands in `applications.extras`, a jsonb array
+of `{label, value}`. The AI creates these; they are editable in the dialog, and
+re-analysing appends rather than overwriting so manual edits survive.
+
+`parse-status` reads email screenshots and **only ever proposes** — it has no
+write path. It returns matches with the deciding sentence quoted verbatim, and
+the browser applies confirmed changes under RLS. Low-confidence matches arrive
+unticked. The application id is constrained to an enum built from the rows
+actually fetched, so the model cannot name a record that doesn't exist.
 
 `analyse-jd` runs with `verify_jwt = false` because the platform's JWT gate
 rejects the browser's unauthenticated CORS preflight. The in-function check
