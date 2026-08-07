@@ -35,11 +35,28 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deploy1.outputs.page_url || steps.deploy2.outputs.page_url || steps.deploy3.outputs.page_url }}
     steps:
-      - id: deployment
+      # actions/deploy-pages@v4 clamps its `timeout` input to a hard 10-minute
+      # ceiling — raising it is a no-op (confirmed: 1800000 was silently capped
+      # back to 600000). When the Pages queue itself runs long, the fix has to
+      # be retrying, not waiting longer. Every prior 10-minute timeout here has
+      # gone on to succeed on a bare manual re-run, so this repeats the same
+      # step up to three times. Using plain repeated steps rather than a
+      # third-party retry action, since its retry semantics can't be verified
+      # here and a wrong guess (as with `timeout` above) fails silently.
+      - id: deploy1
         uses: actions/deploy-pages@v4
-        with:
-          # Pages queue delays regularly exceed the action's 10-minute default,
-          # failing runs whose deployment was still progressing. Wait longer.
-          timeout: 1800000
+        continue-on-error: true
+
+      - id: deploy2
+        if: steps.deploy1.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - id: deploy3
+        if: steps.deploy1.outcome == 'failure' && steps.deploy2.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+
+      - if: steps.deploy1.outcome == 'success' || steps.deploy2.outcome == 'success'
+        run: echo "Deployed on retry — deploy-pages succeeded after an earlier attempt timed out."
