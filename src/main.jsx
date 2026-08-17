@@ -3,6 +3,10 @@ import { createRoot } from 'react-dom/client'
 import '@phosphor-icons/web/regular'
 import './nocturne.css'
 import './app.css'
+import { initTheme } from './theme.js'
+
+// Before first paint, so the login screen honours the choice too.
+initTheme()
 import Root from './Root.jsx'
 
 createRoot(document.getElementById('root')).render(<Root />)

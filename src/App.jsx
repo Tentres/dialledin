@@ -1,5 +1,6 @@
 import React from 'react'
 import { supabase } from './supabase'
+import { getTheme, setTheme } from './theme.js'
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -45,7 +46,8 @@ async function docxToText(file) {
 export default class App extends React.Component {
   state = {
     view: 'dash', apps: [], settings: { quota: null, nudges: '10:00, 13:30, 17:00' },
-    filter: 'All', calYear: new Date().getFullYear(), calMonth: new Date().getMonth(),
+    filter: 'All', search: '', theme: getTheme(),
+    calYear: new Date().getFullYear(), calMonth: new Date().getMonth(), calSelected: null,
     showAdd: false, showSettings: false, editingId: null,
     form: {}, analysing: false, analyseStatus: '', attachment: null,
     statusScan: null, statusPicks: {}, newPicks: {}, applyingStatus: false,
@@ -209,6 +211,10 @@ export default class App extends React.Component {
       const n = this.countOn(iso)
       const met = !wknd && n >= quota
       const future = iso > todayIso
+      // The big number stays the quota count so the ring, streak and calendar
+      // all say the same thing. Imported rows are still browsable on the day —
+      // flagged separately rather than folded into a number they don't affect.
+      const total = this.state.apps.filter(a => a.dateApplied === iso).length
       const style = {
         minHeight: '72px', padding: '8px 10px', borderRadius: 'var(--radius-md)',
         background: wknd ? 'transparent' : 'var(--color-surface)',
@@ -216,7 +222,13 @@ export default class App extends React.Component {
         opacity: (wknd || future) ? 0.55 : 1,
         boxShadow: met ? '0 0 14px color-mix(in srgb, var(--color-accent) 25%, transparent)' : 'none',
       }
-      cells.push({ day: String(d), countLabel: n ? String(n) : (wknd || future ? '' : '0'), note: wknd ? 'weekend' : (future ? '' : n + '/' + quota), style })
+      cells.push({
+        iso, day: String(d), total,
+        hasImported: total > n,
+        countLabel: n ? String(n) : (wknd || future ? '' : '0'),
+        note: wknd ? 'weekend' : (future ? '' : n + '/' + quota),
+        style,
+      })
     }
     return cells
   }
@@ -448,6 +460,17 @@ export default class App extends React.Component {
   // ---------- handlers ----------
   onNav = (view) => (e) => { e.preventDefault(); this.setState({ view }) }
 
+  toggleTheme = () =>
+    this.setState(s => ({ theme: setTheme(s.theme === 'light' ? 'dark' : 'light') }))
+
+  // Matches role and company only. Deliberately not notes or the AI summary:
+  // those are long and would return hits the user can't see in the row.
+  matchesSearch = (a, q) =>
+    !q || `${a.role || ''} ${a.company || ''}`.toLowerCase().includes(q)
+
+  selectDay = (iso) => () =>
+    this.setState(s => ({ calSelected: s.calSelected === iso ? null : iso }))
+
   enableNotifs = async () => {
     if (typeof Notification === 'undefined') return
     const p = await Notification.requestPermission()
@@ -610,6 +633,12 @@ export default class App extends React.Component {
           <span className={S.cloud === 'ok' ? 'tag tag-accent' : 'tag tag-neutral'}>
             {S.cloud === 'ok' ? 'Cloud synced' : (S.cloud === 'offline' ? 'Offline — local only' : 'Connecting…')}
           </span>
+          <button className="btn btn-secondary btn-icon"
+            title={S.theme === 'light' ? 'Switch to dark' : 'Switch to light'}
+            aria-label={S.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+            onClick={this.toggleTheme}>
+            <i className={S.theme === 'light' ? 'ph ph-moon' : 'ph ph-sun'} style={{ fontSize: 16 }} />
+          </button>
           <button className="btn btn-secondary btn-icon" title="Settings" onClick={() => this.setState({ showSettings: true })}>
             <i className="ph ph-gear" style={{ fontSize: 16 }} />
           </button>
@@ -751,26 +780,48 @@ export default class App extends React.Component {
 
   renderTable() {
     const S = this.state
+    const q = S.search.trim().toLowerCase()
     const sorted = [...S.apps].sort((x, y) => (y.dateApplied || '').localeCompare(x.dateApplied || '') || (y.id - x.id))
-    const filtered = (S.filter === 'All' ? sorted : sorted.filter(a => a.status === S.filter)).map(this.decorate)
+    const filtered = sorted
+      .filter(a => S.filter === 'All' || a.status === S.filter)
+      .filter(a => this.matchesSearch(a, q))
+      .map(this.decorate)
     const importedCount = filtered.filter(a => a.source === 'imported').length
 
     return (
       <>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 14 }}>
-          <h4 style={{ margin: 0 }}>
+        <div className="table-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+          <h4 style={{ margin: 0, flex: 'none' }}>
             All applications{' '}
             <span style={{ color: 'var(--color-neutral-500)', fontSize: 14 }}>
               ({filtered.length}{importedCount > 0 && `, ${importedCount} from email`})
             </span>
           </h4>
-          <label className="btn btn-secondary" style={{ marginLeft: 'auto', cursor: 'pointer' }}
+
+          <div style={{ position: 'relative', flex: '1 1 200px', maxWidth: 320 }}>
+            <i className="ph ph-magnifying-glass" aria-hidden="true"
+              style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)',
+                fontSize: 14, color: 'var(--color-neutral-500)', pointerEvents: 'none' }} />
+            <input className="input" type="search" aria-label="Search by role or company"
+              placeholder="Search role or company…" value={S.search}
+              onChange={(e) => this.setState({ search: e.target.value })}
+              style={{ paddingLeft: 30, paddingRight: S.search ? 30 : 10 }} />
+            {S.search && (
+              <button className="btn btn-ghost btn-icon" title="Clear search"
+                onClick={() => this.setState({ search: '' })}
+                style={{ position: 'absolute', right: 2, top: '50%', transform: 'translateY(-50%)', width: 26, height: 26 }}>
+                <i className="ph ph-x" style={{ fontSize: 12 }} />
+              </button>
+            )}
+          </div>
+
+          <label className="btn btn-secondary" style={{ cursor: 'pointer', flex: 'none' }}
             title="Upload a PDF or screenshots of your email to update statuses">
             <i className="ph ph-envelope-simple" style={{ fontSize: 15 }} />Update from email
             <input type="file" style={{ display: 'none' }} onChange={this.onStatusFile}
               accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,application/pdf,image/*" />
           </label>
-          <div className="seg">
+          <div className="seg" style={{ flex: 'none' }}>
             {['All', ...STATUSES].map(v => (
               <label className="seg-opt" key={v}>
                 <input type="radio" name="fstatus" value={v} checked={S.filter === v} onChange={(e) => this.setState({ filter: e.target.value })} />{v}
@@ -814,7 +865,11 @@ export default class App extends React.Component {
           </table>
         </div>
         {filtered.length === 0 && (
-          <p className="text-muted" style={{ fontSize: 14, marginTop: 16 }}>No applications yet. Hit "Log application" to add your first.</p>
+          <p className="text-muted" style={{ fontSize: 14, marginTop: 16 }}>
+            {q || S.filter !== 'All'
+              ? `Nothing matches${q ? ` “${S.search.trim()}”` : ''}${S.filter !== 'All' ? ` under ${S.filter}` : ''}.`
+              : 'No applications yet. Hit "Log application" to add your first.'}
+          </p>
         )}
       </>
     )
@@ -836,15 +891,86 @@ export default class App extends React.Component {
             <div key={h} style={{ fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--color-neutral-600)', padding: '4px 8px' }}>{h}</div>
           ))}
           {this.buildCalendar().map((c, i) => (
-            <div key={i} style={c.style}>
-              <div style={{ fontSize: 12, color: 'var(--color-neutral-500)' }}>{c.day}</div>
-              <div style={{ fontSize: 16, fontFamily: 'var(--font-heading)', marginTop: 2 }}>{c.countLabel}</div>
-              <div style={{ fontSize: 10, color: 'var(--color-neutral-600)' }}>{c.note}</div>
-            </div>
+            c.iso ? (
+              <button key={i} className="cal-day" style={c.style}
+                aria-pressed={S.calSelected === c.iso}
+                title={c.total ? `${c.total} application${c.total === 1 ? '' : 's'} — click to view` : 'No applications this day'}
+                onClick={this.selectDay(c.iso)}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ fontSize: 12, color: 'var(--color-neutral-500)' }}>{c.day}</span>
+                  {c.hasImported && (
+                    <i className="ph ph-envelope-simple" title="Includes applications added from email"
+                      style={{ fontSize: 10, color: 'var(--color-neutral-500)' }} />
+                  )}
+                </div>
+                <div style={{ fontSize: 16, fontFamily: 'var(--font-heading)', marginTop: 2 }}>{c.countLabel}</div>
+                <div style={{ fontSize: 10, color: 'var(--color-neutral-600)' }}>{c.note}</div>
+              </button>
+            ) : (
+              <div key={i} style={c.style} />
+            )
           ))}
         </div>
-        <p className="text-muted" style={{ fontSize: 12, marginTop: 12 }}>Accent-outlined days met the quota ({quota} on weekdays). Weekends don't count.</p>
+        <p className="text-muted" style={{ fontSize: 12, marginTop: 12 }}>
+          Accent-outlined days met the quota ({quota} on weekdays). Weekends don't count.
+          Click any day to see what you applied for.
+        </p>
+        {S.calSelected && this.renderDayPanel(S.calSelected)}
       </>
+    )
+  }
+
+  renderDayPanel(iso) {
+    const rows = this.state.apps
+      .filter(a => a.dateApplied === iso)
+      .sort((x, y) => (y.id - x.id))
+      .map(this.decorate)
+
+    return (
+      <div className="card elev-sm" style={{ marginTop: 16, gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <h4 style={{ margin: 0 }}>
+            {this.fmtDate(iso)}{' '}
+            <span style={{ color: 'var(--color-neutral-500)', fontSize: 14 }}>
+              ({rows.length} application{rows.length === 1 ? '' : 's'})
+            </span>
+          </h4>
+          <button className="btn btn-ghost btn-icon" title="Close" style={{ marginLeft: 'auto', width: 28, height: 28 }}
+            onClick={() => this.setState({ calSelected: null })}>
+            <i className="ph ph-x" style={{ fontSize: 14 }} />
+          </button>
+        </div>
+
+        {rows.length === 0 ? (
+          <p className="text-muted" style={{ fontSize: 14, margin: 0 }}>Nothing applied for on this day.</p>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Role</th><th>Company</th><th>Salary</th><th>Sponsor</th><th>Status</th><th></th></tr></thead>
+              <tbody>
+                {rows.map(a => (
+                  <tr key={a.id}>
+                    <td style={{ fontWeight: 500 }}>
+                      {a.source === 'imported' && (
+                        <i className="ph ph-envelope-simple" title="Added from an email — not counted toward this day's quota"
+                          style={{ fontSize: 13, color: 'var(--color-neutral-500)', marginRight: 5 }} />
+                      )}
+                      {a.role}
+                    </td>
+                    <td>{a.company}</td>
+                    <td style={{ color: 'var(--color-neutral-400)' }}>{a.salaryLabel}</td>
+                    <td><span className={a.sponsorClass} title={a.sponsorTitle}>{a.sponsorLabel}</span></td>
+                    <td><span className={a.statusClass}>{a.status}</span></td>
+                    <td style={{ textAlign: 'right' }}>
+                      <button className="btn btn-ghost" onClick={this.onEdit(a.id)}>Edit</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     )
   }
 

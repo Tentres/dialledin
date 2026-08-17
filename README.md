@@ -14,6 +14,11 @@ screen as a PWA.
 - **Supabase** — Postgres, auth, and Edge Functions (project `srbhqgiiwzgaqpdhsita`).
 - **Nocturne** — the design system. `src/nocturne.css` is used verbatim; every
   colour, space, radius and shadow comes from its variables and classes.
+  `src/app.css` adds a light-theme override layer (`[data-theme='light']`,
+  toggled from the nav, applied before first paint by `src/theme.js` so the
+  login screen honours it too) — same variables, light values, no component
+  rule touched. Falls back to `prefers-color-scheme` until the user picks
+  explicitly.
 - **Phosphor icons** (regular weight), bundled locally.
 
 ## Local development
