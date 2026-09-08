@@ -106,25 +106,52 @@ a:hover { color: var(--color-accent-400); }
 }
 
 /* ── Inline delete confirmation ────────────────────────────────────────────
-   The panel is absolutely positioned against the bin and grows leftward, so
-   opening it moves no table geometry — the alternative, an inline width
-   animation, would widen the actions column and reflow every other one. */
-.del { position: relative; display: inline-flex; vertical-align: middle; }
+   The panel takes real space rather than overlaying: opening it widens the
+   actions cell, which pushes the status column left instead of the panel
+   sliding on top of it. The actions column is given a fixed width for the
+   open state (below) so that growth is absorbed there and the text columns
+   never rewrap mid-animation. */
+.del { display: inline-flex; align-items: center; vertical-align: middle; }
 
 .del-panel {
-  position: absolute; right: 100%; top: 0; bottom: 0;
-  z-index: 2;
+  /* Visually left of the bin, while the DOM keeps the bin first so Tab
+     reaches it before the two choices it reveals. */
+  order: -1;
   display: flex; align-items: center; justify-content: center; gap: 5px;
   width: 0;
+  height: 24px;
   overflow: hidden;
   opacity: 0;
   pointer-events: none;
-  border-radius: var(--radius-md) 0 0 var(--radius-md);
+  border-radius: 999px;
   background: var(--color-neutral-900);
   box-shadow: var(--shadow-sm);
-  transition: width .3s cubic-bezier(.32, .72, 0, 1), opacity .2s ease;
+  transition:
+    width .3s cubic-bezier(.32, .72, 0, 1),
+    margin-right .3s cubic-bezier(.32, .72, 0, 1),
+    opacity .2s ease;
 }
-.del[data-open] .del-panel { width: 58px; opacity: 1; pointer-events: auto; }
+.del[data-open] .del-panel {
+  width: 58px; margin-right: 4px; opacity: 1; pointer-events: auto;
+}
+
+/* Opening the panel has to take its width from the rest of the row, and the
+   one thing that must not happen is a change of height — a rewrapped header
+   or tag would shunt every row below it mid-animation. So nothing in the
+   table wraps: the columns simply compress, and the two text columns give up
+   their width by truncating. Measured on a two-row table: row tops, row
+   heights, header height and total table width all move by exactly 0 while
+   the status select slides 46.5px left. */
+.table th, .table td { white-space: nowrap; }
+.table th.col-role { width: 26%; }
+.table th.col-company { width: 18%; }
+.table td.col-role, .table td.col-company {
+  /* Lets the percentage widths above actually bind: without it the cell's own
+     unwrapped text becomes a floor the column can't shrink past. */
+  max-width: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .del-circle {
   flex: none;
@@ -157,6 +184,69 @@ a:hover { color: var(--color-accent-400); }
   .del-panel, .del-circle, .del-lid { transition-duration: 0s; }
 }
 
+/* ── Gooey segmented nav ───────────────────────────────────────────────────
+   Segments sit flush as one bar; the selected one detaches, and the seam it
+   leaves stretches to a waist before it snaps. marginLeft and the seam path
+   are written per-frame from JS, so only the radii transition in CSS. */
+.gnav { min-width: 0; }
+.gnav-list {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The bar is one rigid row — segments have to stay flush, so it must not be
+   squeezed by the search field beside it. */
+.toolbar-nav { flex: none; }
+
+.gnav-seg {
+  position: relative;
+  background: var(--color-surface);
+  transition: border-radius .3s cubic-bezier(.32, .72, 0, 1), background-color .4s ease;
+}
+.gnav-seg[data-selected] { background: var(--color-accent); }
+
+/* Sits in the gap the segment's own margin opens up to its left. */
+.gnav-neck {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.gnav-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  color: var(--color-neutral-500);
+  font-family: inherit;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color .4s ease;
+}
+.gnav-item:hover { color: var(--color-text); }
+.gnav-seg[data-selected] .gnav-item {
+  /* On the filled segment, text has to read against the accent rather than
+     the bar, so it takes the ground colour in both themes. */
+  color: var(--color-bg);
+}
+.gnav-item:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+
+/* A readout, not a destination — no pointer, no hover lift. */
+.gnav-static { cursor: default; color: var(--color-neutral-600); }
+.gnav-static:hover { color: var(--color-neutral-600); }
+
+@media (prefers-reduced-motion: reduce) {
+  .gnav-seg { transition-duration: 0s; }
+}
+
 /* Phone layout: the reference is a 1160px desktop design; below tablet width
    the fixed grids stack so the installed PWA stays usable. */
 @media (max-width: 760px) {
@@ -166,5 +256,8 @@ a:hover { color: var(--color-accent-400); }
   .info-grid { grid-template-columns: 1fr !important; }
   .table-wrap { overflow-x: auto; }
   .table-toolbar { flex-wrap: wrap; }
-  .table-toolbar .seg { order: 3; }
+  .table-toolbar .gnav { order: 3; }
+  /* Segments can't wrap without breaking the seam, so on a phone the bar
+     scrolls sideways instead. */
+  .gnav { max-width: 100%; overflow-x: auto; }
 }

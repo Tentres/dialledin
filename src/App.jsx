@@ -1,6 +1,7 @@
 import React from 'react'
 import { supabase } from './supabase'
 import DeleteButton from './DeleteButton.jsx'
+import GooeyNav from './GooeyNav.jsx'
 import { getTheme, setTheme } from './theme.js'
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -458,9 +459,11 @@ export default class App extends React.Component {
     form: { ...this.state.form, extras: (this.state.form.extras || []).filter((_, n) => n !== i) },
   })
 
-  // ---------- handlers ----------
-  onNav = (view) => (e) => { e.preventDefault(); this.setState({ view }) }
+  // Opened by the toolbar's "Update from email" button, which can no longer
+  // wrap the input the way the old <label> did.
+  statusFile = React.createRef()
 
+  // ---------- handlers ----------
   toggleTheme = () =>
     this.setState(s => ({ theme: setTheme(s.theme === 'light' ? 'dark' : 'light') }))
 
@@ -628,12 +631,27 @@ export default class App extends React.Component {
           <div className="nav-brand" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <i className="ph ph-target" style={{ color: 'var(--color-accent)', fontSize: 20 }} />Pursuit
           </div>
-          <a href="#" aria-current={S.view === 'dash' ? 'page' : undefined} onClick={this.onNav('dash')}>Dashboard</a>
-          <a href="#" aria-current={S.view === 'table' ? 'page' : undefined} onClick={this.onNav('table')}>Applications</a>
-          <a href="#" aria-current={S.view === 'cal' ? 'page' : undefined} onClick={this.onNav('cal')}>Calendar</a>
-          <span className={S.cloud === 'ok' ? 'tag tag-accent' : 'tag tag-neutral'}>
-            {S.cloud === 'ok' ? 'Cloud synced' : (S.cloud === 'offline' ? 'Offline — local only' : 'Connecting…')}
-          </span>
+          <GooeyNav
+            aria-label="Views"
+            size="md"
+            value={S.view}
+            onChange={(view) => this.setState({ view })}
+            items={[
+              { label: 'Dashboard', value: 'dash' },
+              { label: 'Applications', value: 'table' },
+              { label: 'Calendar', value: 'cal' },
+              {
+                /* Rides in the bar as a readout rather than a destination: the
+                   colour carries the state the tag used to carry. */
+                key: 'cloud',
+                kind: 'static',
+                label: S.cloud === 'ok' ? 'Cloud synced' : (S.cloud === 'offline' ? 'Offline — local only' : 'Connecting…'),
+                icon: <i aria-hidden="true"
+                  className={S.cloud === 'ok' ? 'ph ph-cloud-check' : (S.cloud === 'offline' ? 'ph ph-cloud-slash' : 'ph ph-cloud-arrow-up')}
+                  style={{ fontSize: 15, color: S.cloud === 'ok' ? 'var(--color-accent)' : 'var(--color-neutral-500)' }} />,
+              },
+            ]}
+          />
           <button className="btn btn-secondary btn-icon"
             title={S.theme === 'light' ? 'Switch to dark' : 'Switch to light'}
             aria-label={S.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
@@ -757,12 +775,12 @@ export default class App extends React.Component {
         {todayApps.length > 0 ? (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Role</th><th>Company</th><th>Salary</th><th>Sponsor</th><th>Status</th><th></th></tr></thead>
+              <thead><tr><th className="col-role">Role</th><th className="col-company">Company</th><th>Salary</th><th>Sponsor</th><th>Status</th><th></th></tr></thead>
               <tbody>
                 {todayApps.map(a => (
                   <tr key={a.id}>
-                    <td style={{ fontWeight: 500 }}>{a.role}</td>
-                    <td>{a.company}</td>
+                    <td className="col-role" style={{ fontWeight: 500 }}>{a.role}</td>
+                    <td className="col-company">{a.company}</td>
                     <td style={{ color: 'var(--color-neutral-400)' }}>{a.salaryLabel}</td>
                     <td><span className={a.sponsorClass}>{a.sponsorLabel}</span></td>
                     <td><span className={a.statusClass}>{a.status}</span></td>
@@ -816,27 +834,36 @@ export default class App extends React.Component {
             )}
           </div>
 
-          <label className="btn btn-secondary" style={{ cursor: 'pointer', flex: 'none' }}
-            title="Upload a PDF or screenshots of your email to update statuses">
-            <i className="ph ph-envelope-simple" style={{ fontSize: 15 }} />Update from email
-            <input type="file" style={{ display: 'none' }} onChange={this.onStatusFile}
-              accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,application/pdf,image/*" />
-          </label>
-          <div className="seg" style={{ flex: 'none' }}>
-            {['All', ...STATUSES].map(v => (
-              <label className="seg-opt" key={v}>
-                <input type="radio" name="fstatus" value={v} checked={S.filter === v} onChange={(e) => this.setState({ filter: e.target.value })} />{v}
-              </label>
-            ))}
-          </div>
+          {/* The upload used to be a <label> wrapping this input; inside the
+              nav it is a button, so the input lives out here and is opened by
+              ref instead. */}
+          <input ref={this.statusFile} type="file" style={{ display: 'none' }} onChange={this.onStatusFile}
+            accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,application/pdf,image/*" />
+          <GooeyNav
+            className="toolbar-nav"
+            aria-label="Filter by status"
+            value={S.filter}
+            onChange={(filter) => this.setState({ filter })}
+            items={[
+              {
+                key: 'upload',
+                kind: 'action',
+                label: 'Update from email',
+                title: 'Upload a PDF or screenshots of your email to update statuses',
+                icon: <i className="ph ph-envelope-simple" aria-hidden="true" style={{ fontSize: 15 }} />,
+                onSelect: () => this.statusFile.current?.click(),
+              },
+              ...['All', ...STATUSES].map(v => ({ label: v, value: v })),
+            ]}
+          />
         </div>
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Role</th><th>Company</th><th>Applied</th><th>Salary</th><th>CV used</th><th>Sponsor</th><th>Follow-up</th><th>Status</th><th></th></tr></thead>
+            <thead><tr><th className="col-role">Role</th><th className="col-company">Company</th><th>Applied</th><th>Salary</th><th>CV used</th><th>Sponsor</th><th>Follow-up</th><th>Status</th><th></th></tr></thead>
             <tbody>
               {filtered.map(a => (
                 <tr key={a.id}>
-                  <td style={{ fontWeight: 500 }}>
+                  <td className="col-role" style={{ fontWeight: 500 }}>
                     {a.source === 'imported' && (
                       <i className="ph ph-envelope-simple"
                         title="Reconstructed from an email — not logged through the tracker, and not counted toward a daily quota"
@@ -845,7 +872,7 @@ export default class App extends React.Component {
                     {a.role}
                     {a.link && <> <a href={a.link} target="_blank" rel="noopener noreferrer" title="Open posting"><i className="ph ph-arrow-square-out" style={{ fontSize: 13 }} /></a></>}
                   </td>
-                  <td>{a.company}</td>
+                  <td className="col-company">{a.company}</td>
                   <td style={{ color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>{a.dateLabel}</td>
                   <td style={{ color: 'var(--color-neutral-400)' }}>{a.salaryLabel}</td>
                   <td style={{ color: 'var(--color-neutral-400)' }}>{a.cvLabel}</td>
@@ -947,18 +974,18 @@ export default class App extends React.Component {
         ) : (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Role</th><th>Company</th><th>Salary</th><th>Sponsor</th><th>Status</th><th></th></tr></thead>
+              <thead><tr><th className="col-role">Role</th><th className="col-company">Company</th><th>Salary</th><th>Sponsor</th><th>Status</th><th></th></tr></thead>
               <tbody>
                 {rows.map(a => (
                   <tr key={a.id}>
-                    <td style={{ fontWeight: 500 }}>
+                    <td className="col-role" style={{ fontWeight: 500 }}>
                       {a.source === 'imported' && (
                         <i className="ph ph-envelope-simple" title="Added from an email — not counted toward this day's quota"
                           style={{ fontSize: 13, color: 'var(--color-neutral-500)', marginRight: 5 }} />
                       )}
                       {a.role}
                     </td>
-                    <td>{a.company}</td>
+                    <td className="col-company">{a.company}</td>
                     <td style={{ color: 'var(--color-neutral-400)' }}>{a.salaryLabel}</td>
                     <td><span className={a.sponsorClass} title={a.sponsorTitle}>{a.sponsorLabel}</span></td>
                     <td><span className={a.statusClass}>{a.status}</span></td>
