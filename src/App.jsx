@@ -775,12 +775,12 @@ export default class App extends React.Component {
         {todayApps.length > 0 ? (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th className="col-role">Role</th><th className="col-company">Company</th><th>Salary</th><th>Sponsor</th><th>Status</th><th></th></tr></thead>
+              <thead><tr><th>Role</th><th>Company</th><th>Salary</th><th>Sponsor</th><th>Status</th><th></th></tr></thead>
               <tbody>
                 {todayApps.map(a => (
                   <tr key={a.id}>
-                    <td className="col-role" style={{ fontWeight: 500 }}>{a.role}</td>
-                    <td className="col-company">{a.company}</td>
+                    <td style={{ fontWeight: 500 }}>{a.role}</td>
+                    <td>{a.company}</td>
                     <td style={{ color: 'var(--color-neutral-400)' }}>{a.salaryLabel}</td>
                     <td><span className={a.sponsorClass}>{a.sponsorLabel}</span></td>
                     <td><span className={a.statusClass}>{a.status}</span></td>
@@ -858,12 +858,26 @@ export default class App extends React.Component {
           />
         </div>
         <div className="table-wrap">
-          <table className="table">
-            <thead><tr><th className="col-role">Role</th><th className="col-company">Company</th><th>Applied</th><th>Salary</th><th>CV used</th><th>Sponsor</th><th>Follow-up</th><th>Status</th><th></th></tr></thead>
+          <table className="table table-apps">
+            {/* Fixed proportions rather than content-driven widths. Role gets
+                the most because it holds the longest text, and the last column
+                is sized to hold the delete confirmation, so opening it can
+                never resize a column or reach the status box. */}
+            <colgroup>
+              <col style={{ width: '21%' }} />{/* Role */}
+              <col style={{ width: '14%' }} />{/* Company */}
+              <col style={{ width: '8%' }} />{/* Applied */}
+              <col style={{ width: '16%' }} />{/* Salary */}
+              <col style={{ width: '9%' }} />{/* Sponsor */}
+              <col style={{ width: '9%' }} />{/* Follow-up */}
+              <col style={{ width: '11%' }} />{/* Status */}
+              <col style={{ width: '12%' }} />{/* Edit + delete, open panel included */}
+            </colgroup>
+            <thead><tr><th>Role</th><th>Company</th><th>Applied</th><th>Salary</th><th>Sponsor</th><th>Follow-up</th><th>Status</th><th></th></tr></thead>
             <tbody>
               {filtered.map(a => (
                 <tr key={a.id}>
-                  <td className="col-role" style={{ fontWeight: 500 }}>
+                  <td style={{ fontWeight: 500 }}>
                     {a.source === 'imported' && (
                       <i className="ph ph-envelope-simple"
                         title="Reconstructed from an email — not logged through the tracker, and not counted toward a daily quota"
@@ -872,10 +886,9 @@ export default class App extends React.Component {
                     {a.role}
                     {a.link && <> <a href={a.link} target="_blank" rel="noopener noreferrer" title="Open posting"><i className="ph ph-arrow-square-out" style={{ fontSize: 13 }} /></a></>}
                   </td>
-                  <td className="col-company">{a.company}</td>
+                  <td>{a.company}</td>
                   <td style={{ color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>{a.dateLabel}</td>
                   <td style={{ color: 'var(--color-neutral-400)' }}>{a.salaryLabel}</td>
-                  <td style={{ color: 'var(--color-neutral-400)' }}>{a.cvLabel}</td>
                   <td><span className={a.sponsorClass} title={a.sponsorTitle}>{a.sponsorLabel}</span></td>
                   <td style={{ color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>{a.deadlineLabel}</td>
                   <td>
@@ -974,18 +987,18 @@ export default class App extends React.Component {
         ) : (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th className="col-role">Role</th><th className="col-company">Company</th><th>Salary</th><th>Sponsor</th><th>Status</th><th></th></tr></thead>
+              <thead><tr><th>Role</th><th>Company</th><th>Salary</th><th>Sponsor</th><th>Status</th><th></th></tr></thead>
               <tbody>
                 {rows.map(a => (
                   <tr key={a.id}>
-                    <td className="col-role" style={{ fontWeight: 500 }}>
+                    <td style={{ fontWeight: 500 }}>
                       {a.source === 'imported' && (
                         <i className="ph ph-envelope-simple" title="Added from an email — not counted toward this day's quota"
                           style={{ fontSize: 13, color: 'var(--color-neutral-500)', marginRight: 5 }} />
                       )}
                       {a.role}
                     </td>
-                    <td className="col-company">{a.company}</td>
+                    <td>{a.company}</td>
                     <td style={{ color: 'var(--color-neutral-400)' }}>{a.salaryLabel}</td>
                     <td><span className={a.sponsorClass} title={a.sponsorTitle}>{a.sponsorLabel}</span></td>
                     <td><span className={a.statusClass}>{a.status}</span></td>

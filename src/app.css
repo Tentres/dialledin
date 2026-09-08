@@ -135,23 +135,24 @@ a:hover { color: var(--color-accent-400); }
   width: 58px; margin-right: 4px; opacity: 1; pointer-events: auto;
 }
 
-/* Opening the panel has to take its width from the rest of the row, and the
-   one thing that must not happen is a change of height — a rewrapped header
-   or tag would shunt every row below it mid-animation. So nothing in the
-   table wraps: the columns simply compress, and the two text columns give up
-   their width by truncating. Measured on a two-row table: row tops, row
-   heights, header height and total table width all move by exactly 0 while
-   the status select slides 46.5px left. */
-.table th, .table td { white-space: nowrap; }
-.table th.col-role { width: 26%; }
-.table th.col-company { width: 18%; }
-.table td.col-role, .table td.col-company {
-  /* Lets the percentage widths above actually bind: without it the cell's own
-     unwrapped text becomes a floor the column can't shrink past. */
-  max-width: 1px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* Column widths come from the colgroup, not from the content. That is what
+   lets a long role title wrap onto a second line and stay fully readable
+   instead of being squeezed by whatever else is in the row — and it means
+   opening the delete confirmation cannot resize a column, so no header or
+   tag rewraps and no row shifts underneath the pointer. */
+.table-apps {
+  table-layout: fixed;
+  /* Below this the last column can no longer hold the open confirmation, so
+     the wrapper scrolls sideways rather than letting it spill over Status. */
+  min-width: 1100px;
 }
+.table-apps td { vertical-align: middle; }
+/* Pairs with the min-width above: a narrow window scrolls the table instead
+   of crushing the columns. */
+.table-wrap { overflow-x: auto; }
+/* Role and company are free text, so a single unbroken string (a long URL-ish
+   title) must break rather than spill into the next column. */
+.table-apps td:first-child, .table-apps td:nth-child(2) { overflow-wrap: anywhere; }
 
 .del-circle {
   flex: none;
