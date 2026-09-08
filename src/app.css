@@ -10,6 +10,14 @@ a:hover { color: var(--color-accent-300); }
 :root { color-scheme: dark; }
 :root[data-theme='light'] { color-scheme: light; }
 
+/* Nocturne has no destructive colour — its accent is the only chromatic role.
+   Deleting a record deserves one that isn't the everyday accent, so this is
+   derived on Nocturne's own terms rather than picked: the accent sits at
+   OKLCH L 0.660 / C 0.125 / hue 289.2, and this is the same lightness and
+   chroma with the hue rotated to red — oklch(0.660 0.125 25) = #d4716b.
+   5.3:1 on the page ground, 4.6:1 on a card. */
+:root { --color-danger: #d4716b; }
+
 /* ── Light theme ───────────────────────────────────────────────────────────
    Nocturne defines its tokens dark-only in :root, and it is upstream source we
    don't edit. So light mode is a token override layer: same variables, light
@@ -60,6 +68,11 @@ a:hover { color: var(--color-accent-300); }
   --color-accent-2-800: #e2e0ef;
   --color-accent-2-900: #f1f0f8;
 
+  /* Follows the accent's own move: it darkens to accent-700 on white to stay
+     legible, so danger darkens with it — oklch(0.470 0.140 25) = #9a3130,
+     7.4:1 on a card. The dark theme's #d4716b would be 2.3:1 here. */
+  --color-danger: #9a3130;
+
   /* Nocturne's own note: soft ink-tinted shadows on a light theme, rather than
      the dark theme's hairline edge plus ambient darkness. */
   --shadow-sm: 0 0 0 1px rgba(27, 28, 36, 0.09);
@@ -90,6 +103,58 @@ a:hover { color: var(--color-accent-400); }
 .cal-day[aria-pressed='true'] {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
+}
+
+/* ── Inline delete confirmation ────────────────────────────────────────────
+   The panel is absolutely positioned against the bin and grows leftward, so
+   opening it moves no table geometry — the alternative, an inline width
+   animation, would widen the actions column and reflow every other one. */
+.del { position: relative; display: inline-flex; vertical-align: middle; }
+
+.del-panel {
+  position: absolute; right: 100%; top: 0; bottom: 0;
+  z-index: 2;
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  width: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+  background: var(--color-neutral-900);
+  box-shadow: var(--shadow-sm);
+  transition: width .3s cubic-bezier(.32, .72, 0, 1), opacity .2s ease;
+}
+.del[data-open] .del-panel { width: 58px; opacity: 1; pointer-events: auto; }
+
+.del-circle {
+  flex: none;
+  display: grid; place-items: center;
+  width: 21px; height: 21px; padding: 0;
+  border: 0; border-radius: 50%;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-neutral-400);
+  cursor: pointer;
+  transition: transform .18s cubic-bezier(.32, .72, 0, 1), background-color .18s ease;
+}
+.del-circle:hover { background: color-mix(in srgb, var(--color-text) 9%, var(--color-surface)); }
+.del-circle:active { transform: scale(.85); }
+.del-circle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.del-yes { color: var(--color-danger); }
+
+/* transform-box keeps the hinge on the lid's own coordinates rather than the
+   whole svg's, so it pivots at the bin's left rim. */
+.del-lid {
+  transform-box: view-box;
+  transform-origin: 3px 6px;
+  transition: transform .45s cubic-bezier(.34, 1.1, .64, 1);
+}
+.del[data-open] .del-lid { transform: rotate(-35deg); }
+.del[data-open] .del-trigger { color: var(--color-danger); }
+.del-bin { overflow: visible; }
+
+@media (prefers-reduced-motion: reduce) {
+  .del-panel, .del-circle, .del-lid { transition-duration: 0s; }
 }
 
 /* Phone layout: the reference is a 1160px desktop design; below tablet width

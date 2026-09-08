@@ -1,5 +1,6 @@
 import React from 'react'
 import { supabase } from './supabase'
+import DeleteButton from './DeleteButton.jsx'
 import { getTheme, setTheme } from './theme.js'
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -515,11 +516,11 @@ export default class App extends React.Component {
     supabase.from('applications').update({ status: v }).eq('id', id).then(() => {})
   }
 
+  // Confirmation is the DeleteButton's job now, so this runs only once the
+  // tick has been pressed — no native confirm() box in the way.
   onDelete = (id) => () => {
-    if (confirm('Delete this application?')) {
-      this.persist({ apps: this.state.apps.filter(a => a.id !== id) })
-      supabase.from('applications').delete().eq('id', id).then(() => {})
-    }
+    this.persist({ apps: this.state.apps.filter(a => a.id !== id) })
+    supabase.from('applications').delete().eq('id', id).then(() => {})
   }
 
   onEdit = (id) => () => {
@@ -857,7 +858,7 @@ export default class App extends React.Component {
                   </td>
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                     <button className="btn btn-ghost btn-icon" style={{ width: 28, height: 28 }} title="Edit" onClick={this.onEdit(a.id)}><i className="ph ph-pencil-simple" style={{ fontSize: 14 }} /></button>
-                    <button className="btn btn-ghost btn-icon" style={{ width: 28, height: 28 }} title="Delete" onClick={this.onDelete(a.id)}><i className="ph ph-trash" style={{ fontSize: 14 }} /></button>
+                    <DeleteButton onConfirm={this.onDelete(a.id)} />
                   </td>
                 </tr>
               ))}
