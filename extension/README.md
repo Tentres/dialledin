@@ -58,6 +58,44 @@ The row is saved with `source: 'logged'`, so it counts toward the daily quota
 and the streak. `imported` stays reserved for history reconstructed after the
 fact.
 
+## Copy description
+
+**Copy description** puts the advert on the clipboard ready to paste into
+Claude, or any other assistant, to tailor a CV against it — instead of
+selecting the page by hand and dragging through the furniture.
+
+It is built from the form, not from the raw page, so corrections you have
+just made are in what gets pasted. Key facts come first and the full advert
+after, which means a paste that gets truncated still carries the part that
+matters:
+
+```
+Compliance Coordinator — Rendall & Rittner
+Salary: £40,000
+Closing date: 2027-01-06
+Contact: Priya Shah — careers@rendallandrittner.co.uk
+Link: https://www.reed.co.uk/jobs/compliance-coordinator/57612032
+Location: Wandsworth, London SW18
+Hours: Mon–Fri 0900–1730
+Reference: RR-57612032
+
+My notes: Applied via Reed, mentioned the Wandsworth site.
+
+In short: A site-based compliance role covering statutory inspections …
+
+Right to work: Applicants must have the right to work in the UK; we are …
+
+--- Full job description ---
+
+COMPLIANCE COORDINATOR
+…
+```
+
+The button appears twice: on the form, and again on the confirmation screen,
+because tailoring a CV is what you tend to do straight after logging the
+application — and by then the form is out of reach. It copies whether or not
+you save, so it is also usable on a job you have only shortlisted.
+
 ## Permissions, and why each one
 
 | Permission | Why |

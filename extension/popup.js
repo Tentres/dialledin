@@ -228,6 +228,67 @@ async function run() {
   }
 }
 
+// ---------- copy for an AI tool ----------
+// Built from the form rather than from the raw page, so your corrections are
+// in what gets pasted. Key facts first, then the advert in full: that order
+// means a truncated paste still carries the important part.
+function buildBrief() {
+  const role = $('f-role').value.trim()
+  const company = $('f-company').value.trim()
+  const out = [[role, company].filter(Boolean).join(' — ') || 'Job advert']
+
+  for (const [label, value] of [
+    ['Salary', $('f-salary').value.trim()],
+    ['Closing date', $('f-deadline').value],
+    ['Contact', $('f-contact').value.trim()],
+    ['Link', $('f-link').value.trim()],
+  ]) if (value) out.push(`${label}: ${value}`)
+
+  // Location lives here, along with anything else the advert turned up.
+  for (const e of readExtras()) out.push(`${e.label}: ${e.value}`)
+
+  const notes = $('f-notes').value.trim()
+  if (notes) out.push('', `My notes: ${notes}`)
+  if (extracted.summary) out.push('', `In short: ${extracted.summary}`)
+  if (extracted.sponsorship_mention) out.push('', `Right to work: ${extracted.sponsorship_mention}`)
+
+  const body = (page?.text || '').trim()
+  if (body) out.push('', '--- Full job description ---', '', body)
+
+  return out.join('\n')
+}
+
+async function toClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    // The async clipboard API needs a user gesture, which a click gives us,
+    // but fall back rather than silently copying nothing.
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.style.cssText = 'position:fixed;top:-9999px;opacity:0'
+    document.body.append(ta)
+    ta.select()
+    let ok = false
+    try { ok = document.execCommand('copy') } catch { ok = false }
+    ta.remove()
+    return ok
+  }
+}
+
+function wireCopy(id) {
+  const btn = $(id)
+  if (!btn) return
+  btn.addEventListener('click', async () => {
+    const label = btn.textContent
+    const ok = await toClipboard(buildBrief())
+    btn.textContent = ok ? 'Copied ✓' : 'Could not copy'
+    btn.disabled = true
+    setTimeout(() => { btn.textContent = label; btn.disabled = false }, 1600)
+  })
+}
+
 // ---------- saving ----------
 async function save(ev) {
   ev.preventDefault()
@@ -319,6 +380,8 @@ $('add-extra').addEventListener('click', () => {
 
 $('again').addEventListener('click', run)
 $('open-app').href = APP_URL
+wireCopy('copy-jd')
+wireCopy('copy-jd-done')
 
 // Re-check the sponsor register and for duplicates if the company is corrected.
 let debounce

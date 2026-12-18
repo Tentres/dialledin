@@ -120,7 +120,11 @@
       </label>
 
       <p id="save-error" class="error" hidden></p>
-      <button id="save" class="btn primary block" type="submit">Add to Pursuit</button>
+      <div class="row">
+        <button id="copy-jd" class="btn ghost" type="button"
+          title="Put the full advert and the key details on the clipboard, ready to paste into Claude or any other AI tool">Copy description</button>
+        <button id="save" class="btn primary grow" type="submit">Add to Pursuit</button>
+      </div>
     </form>
   </section>
 
@@ -128,6 +132,9 @@
   <section id="view-done" class="view done" hidden>
     <div class="tick">✓</div>
     <p id="done-text"></p>
+    <!-- Repeated here because tailoring a CV is what you do straight after
+         logging the application, and by then the form is out of reach. -->
+    <button id="copy-jd-done" class="btn primary" type="button">Copy description</button>
     <div class="row">
       <a id="open-app" class="btn ghost" target="_blank" rel="noopener noreferrer">Open Pursuit</a>
       <button id="again" class="btn ghost">Log another</button>
