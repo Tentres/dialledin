@@ -1,0 +1,191 @@
+// Everything that leaves the extension goes through here.
+//
+// Deliberately no @supabase/supabase-js: the popup is plain unbundled ES
+// modules so it can be loaded unpacked with no build step, and the three
+// things it needs — sign in, read/write a table, call one Edge Function —
+// are a handful of fetches. Pulling in a bundler to save them is not a
+// trade worth making.
+//
+// CORS: Chrome exempts fetches made from extension pages to hosts listed in
+// the manifest's host_permissions, so no preflight is involved and the
+// function's browser allow-list is not consulted for this caller.
+import { SUPABASE_URL, SUPABASE_KEY, OWNER_ID } from './config.js'
+
+const AUTH = SUPABASE_URL + '/auth/v1'
+const REST = SUPABASE_URL + '/rest/v1'
+const FUNCTIONS = SUPABASE_URL + '/functions/v1'
+
+const STORE_KEY = 'pursuit_session'
+
+// ---------- session storage ----------
+// chrome.storage.local, same trust boundary as the web app's localStorage:
+// anything running inside the extension can read it, nothing outside can.
+
+export async function getSession() {
+  const got = await chrome.storage.local.get(STORE_KEY)
+  return got[STORE_KEY] || null
+}
+
+async function putSession(s) {
+  await chrome.storage.local.set({ [STORE_KEY]: s })
+}
+
+export async function signOut() {
+  await chrome.storage.local.remove(STORE_KEY)
+}
+
+function storable(tok) {
+  return {
+    access_token: tok.access_token,
+    refresh_token: tok.refresh_token,
+    // expires_in is seconds from now; store the absolute moment instead so a
+    // popup opened days later can tell at a glance that it must refresh.
+    expires_at: Date.now() + (Number(tok.expires_in) || 3600) * 1000,
+    email: tok.user?.email || '',
+    user_id: tok.user?.id || '',
+  }
+}
+
+// ---------- auth ----------
+
+export async function signIn(email, password) {
+  const res = await fetch(AUTH + '/token?grant_type=password', {
+    method: 'POST',
+    headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const msg = body.error_description || body.msg || body.message || 'Sign-in failed'
+    throw new Error(/invalid login/i.test(msg) ? 'Wrong email or password.' : msg)
+  }
+  if (body.user?.id !== OWNER_ID) {
+    throw new Error('That account is not the owner of this tracker.')
+  }
+  const session = storable(body)
+  await putSession(session)
+  return session
+}
+
+async function refresh(session) {
+  const res = await fetch(AUTH + '/token?grant_type=refresh_token', {
+    method: 'POST',
+    headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_token: session.refresh_token }),
+  })
+  if (!res.ok) {
+    // The refresh token is spent or revoked; nothing to do but sign in again.
+    await signOut()
+    throw new Error('Session expired — sign in again.')
+  }
+  const next = storable(await res.json())
+  await putSession(next)
+  return next
+}
+
+// Returns a session with a token good for at least another minute.
+async function fresh() {
+  const session = await getSession()
+  if (!session) throw new Error('Not signed in')
+  if (Date.now() > session.expires_at - 60_000) return refresh(session)
+  return session
+}
+
+// One retry on 401: the token can expire between the check above and the
+// server reading it, and a clock a little out of step should not surface to
+// the user as a failure.
+async function authed(url, init = {}, retried = false) {
+  const session = await fresh()
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      apikey: SUPABASE_KEY,
+      Authorization: 'Bearer ' + session.access_token,
+      'Content-Type': 'application/json',
+      ...(init.headers || {}),
+    },
+  })
+  if (res.status === 401 && !retried) {
+    await refresh(session)
+    return authed(url, init, true)
+  }
+  return res
+}
+
+// ---------- the three calls the popup makes ----------
+
+// Hands the page's text to the same Edge Function the web app's paste box
+// uses, so a job logged from the toolbar is extracted by exactly the same
+// brain — including the dynamic `extras` fields — as one logged by hand.
+export async function analyse(text) {
+  const res = await authed(FUNCTIONS + '/analyse-jd', {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok || body.error) throw new Error(body.error || `Analysis failed (${res.status})`)
+  return body
+}
+
+// Mirrors App.jsx's normName so the extension and the app agree on what
+// counts as the same employer.
+export function normName(s) {
+  return (s || '').toLowerCase().replace(/&/g, 'and')
+    .replace(/\b(ltd|limited|plc|llp|llc|uk|group|holdings|the|inc|co)\b/g, '')
+    .replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim()
+}
+
+export async function checkSponsor(company) {
+  const q = normName(company)
+  if (!q) return { checked: false, matches: [], picked: null }
+  const res = await authed(REST + '/rpc/search_sponsors', {
+    method: 'POST',
+    body: JSON.stringify({ q }),
+  })
+  if (!res.ok) return { checked: false, matches: [], picked: null }
+  const data = await res.json()
+  const matches = (Array.isArray(data) ? data : []).map(m => ({ name: m.name, town: m.town, routes: m.routes }))
+  const exact = matches.length && normName(matches[0].name) === q ? matches[0] : null
+  return { checked: true, matches, picked: exact }
+}
+
+// Catches the case where the same advert is logged twice — a tab reopened, or
+// a role applied for from two job boards.
+//
+// Two plain queries rather than one `or=(...)`: inside an or-group PostgREST
+// needs values containing commas, dots or brackets to be quoted and escaped,
+// and a job URL is made of exactly those characters. A single filter per
+// request has no such rule, so URLSearchParams can encode it and be right.
+async function firstMatch(params) {
+  const q = new URLSearchParams({ select: 'id,role,company,date_applied,status', limit: '1', ...params })
+  const res = await authed(`${REST}/applications?${q}`)
+  if (!res.ok) return null
+  const rows = await res.json().catch(() => [])
+  return rows[0] || null
+}
+
+export async function findDuplicate({ company, role, link }) {
+  if (link) {
+    const hit = await firstMatch({ link: 'eq.' + link })
+    if (hit) return hit
+  }
+  if (company && role) {
+    // ilike with no wildcards is just a case-insensitive exact match.
+    return firstMatch({ company: 'ilike.' + company, role: 'ilike.' + role })
+  }
+  return null
+}
+
+export async function insertApplication(row) {
+  const res = await authed(REST + '/applications', {
+    method: 'POST',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify(row),
+  })
+  if (!res.ok) {
+    const detail = await res.text()
+    throw new Error(detail.slice(0, 200) || `Save failed (${res.status})`)
+  }
+  const rows = await res.json()
+  return rows[0]
+}

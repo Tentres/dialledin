@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Pursuit</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="bar">
+    <img src="icons/icon-32.png" alt="" class="logo" />
+    <span class="brand">Pursuit</span>
+    <span class="spacer"></span>
+    <button id="signout" class="link" hidden>Sign out</button>
+  </header>
+
+  <!-- Sign in -->
+  <section id="view-auth" class="view" hidden>
+    <p class="lede">Sign in to your tracker.</p>
+    <form id="auth-form" class="stack">
+      <label class="field">
+        <span>Email</span>
+        <input id="auth-email" type="email" autocomplete="username" required />
+      </label>
+      <label class="field">
+        <span>Password</span>
+        <input id="auth-password" type="password" autocomplete="current-password" required />
+      </label>
+      <p id="auth-error" class="error" hidden></p>
+      <button class="btn primary block" type="submit">Sign in</button>
+    </form>
+  </section>
+
+  <!-- Reading the page -->
+  <section id="view-busy" class="view busy" hidden>
+    <div class="ring"></div>
+    <p id="busy-text">Reading this page…</p>
+  </section>
+
+  <!-- Something went wrong -->
+  <section id="view-error" class="view" hidden>
+    <p class="error" id="error-text"></p>
+    <div class="row">
+      <button id="retry" class="btn primary">Try again</button>
+      <button id="manual" class="btn ghost">Fill it in myself</button>
+    </div>
+  </section>
+
+  <!-- The extracted application -->
+  <section id="view-form" class="view" hidden>
+    <div id="listwarn" class="notice" hidden>
+      This page lists several jobs, so the details below may be for the wrong
+      one. Open the advert itself if they look off.
+    </div>
+    <div id="dupe" class="notice" hidden></div>
+
+    <form id="job-form" class="stack">
+      <label class="field">
+        <span>Role</span>
+        <input id="f-role" type="text" required />
+      </label>
+
+      <label class="field">
+        <span>Company</span>
+        <input id="f-company" type="text" required />
+      </label>
+
+      <div id="sponsor" class="sponsor" hidden></div>
+
+      <div class="row">
+        <label class="field grow">
+          <span>Applied</span>
+          <input id="f-date" type="date" required />
+        </label>
+        <label class="field grow">
+          <span>Status</span>
+          <select id="f-status">
+            <option>Applied</option>
+            <option>Interview</option>
+            <option>Offer</option>
+            <option>Rejected</option>
+          </select>
+        </label>
+      </div>
+
+      <label class="field">
+        <span>Salary</span>
+        <input id="f-salary" type="text" placeholder="Not stated" />
+      </label>
+
+      <label class="field">
+        <span>Deadline</span>
+        <input id="f-deadline" type="date" />
+      </label>
+
+      <label class="field">
+        <span>Contact</span>
+        <input id="f-contact" type="text" placeholder="Recruiter or hiring manager" />
+      </label>
+
+      <label class="field">
+        <span>Notes</span>
+        <textarea id="f-notes" rows="2" placeholder="Anything you want to remember"></textarea>
+      </label>
+
+      <div class="field">
+        <span class="legend">Extra fields <em id="extras-count"></em></span>
+        <div id="extras"></div>
+        <button id="add-extra" class="link" type="button">+ Add a field</button>
+      </div>
+
+      <details id="summary-wrap" hidden>
+        <summary>What the advert says</summary>
+        <p id="f-summary" class="muted"></p>
+        <p id="f-sponsor-quote" class="muted quote" hidden></p>
+      </details>
+
+      <label class="field">
+        <span>Link</span>
+        <input id="f-link" type="url" />
+      </label>
+
+      <p id="save-error" class="error" hidden></p>
+      <button id="save" class="btn primary block" type="submit">Add to Pursuit</button>
+    </form>
+  </section>
+
+  <!-- Saved -->
+  <section id="view-done" class="view done" hidden>
+    <div class="tick">✓</div>
+    <p id="done-text"></p>
+    <div class="row">
+      <a id="open-app" class="btn ghost" target="_blank" rel="noopener noreferrer">Open Pursuit</a>
+      <button id="again" class="btn ghost">Log another</button>
+    </div>
+  </section>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

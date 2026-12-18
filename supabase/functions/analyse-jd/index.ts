@@ -26,9 +26,24 @@ const ALLOWED_MEDIA = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp
 
 const ALLOWED_ORIGINS = ['https://tentres.github.io', 'http://localhost:5173']
 
+// The browser extension's popup calls this too. Its origin is
+// chrome-extension://<id>, and the id changes whenever the unpacked folder
+// moves, so there is nothing stable to add to the list above.
+//
+// Reflecting those origins gives away nothing: the gate on this function is
+// the owner-pinned JWT checked below, not the allow-list. CORS only decides
+// which *page* may read the reply, and no page can produce that token. In
+// practice Chrome exempts extension fetches to a host in host_permissions
+// from CORS anyway — this is belt and braces for the case where it does not.
+function allowOrigin(origin: string | null): string {
+  if (origin && ALLOWED_ORIGINS.includes(origin)) return origin
+  if (origin && origin.startsWith('chrome-extension://')) return origin
+  return ALLOWED_ORIGINS[0]
+}
+
 function corsHeaders(origin: string | null): Record<string, string> {
   return {
-    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin ?? '') ? origin! : ALLOWED_ORIGINS[0],
+    'Access-Control-Allow-Origin': allowOrigin(origin),
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Vary': 'Origin',
