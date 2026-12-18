@@ -145,6 +145,18 @@ export async function checkSponsor(company) {
   if (!res.ok) return { checked: false, matches: [], picked: null }
   const data = await res.json()
   const matches = (Array.isArray(data) ? data : []).map(m => ({ name: m.name, town: m.town, routes: m.routes }))
+
+  // No match is only meaningful if the register has actually been uploaded.
+  // Against an empty table every employer would come back "not licensed",
+  // which is not a missing answer but a wrong one — and it would be written
+  // onto the row. The web app guards this with its sponsorTotal count; the
+  // equivalent here costs one request, and only on a miss.
+  if (!matches.length) {
+    const probe = await authed(`${REST}/sponsors?select=id&limit=1`)
+    const rows = probe.ok ? await probe.json().catch(() => []) : []
+    if (!rows.length) return { checked: false, matches: [], picked: null }
+  }
+
   const exact = matches.length && normName(matches[0].name) === q ? matches[0] : null
   return { checked: true, matches, picked: exact }
 }
