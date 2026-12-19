@@ -10,4 +10,4 @@ export const SUPABASE_KEY = 'sb_publishable_ga7kmZWf9JYr3WHzMQB30g_XO-pSl83'
 // into a tracker that is not yours.
 export const OWNER_ID = '3d455937-8109-48bd-a2d6-92622a1412c7'
 
-export const APP_URL = 'https://tentres.github.io/pursuit/'
+export const APP_URL = 'https://tentres.github.io/dialledin/'

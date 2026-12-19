@@ -15,7 +15,7 @@ const AUTH = SUPABASE_URL + '/auth/v1'
 const REST = SUPABASE_URL + '/rest/v1'
 const FUNCTIONS = SUPABASE_URL + '/functions/v1'
 
-const STORE_KEY = 'pursuit_session'
+const STORE_KEY = 'dialledin_session'
 
 // ---------- session storage ----------
 // chrome.storage.local, same trust boundary as the web app's localStorage:

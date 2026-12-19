@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "Pursuit",
-  "description": "Log the job advert you are looking at straight into your Pursuit tracker.",
+  "name": "DialledIn",
+  "description": "Log the job advert you are looking at straight into your DialledIn tracker.",
   "version": "1.0.0",
   "action": {
-    "default_title": "Log this job in Pursuit",
+    "default_title": "Log this job in DialledIn",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon-16.png",

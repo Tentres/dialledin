@@ -2,6 +2,7 @@ import React from 'react'
 import { supabase } from './supabase'
 import DeleteButton from './DeleteButton.jsx'
 import GooeyNav from './GooeyNav.jsx'
+import Logo from './Logo.jsx'
 import { getTheme, setTheme } from './theme.js'
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -187,7 +188,7 @@ export default class App extends React.Component {
       const tMin = h * 60 + (m || 0)
       if (nowMin >= tMin && nowMin < tMin + 90 && !fired.times.includes(t)) {
         fired.times.push(t)
-        new Notification('Pursuit — quota check', { body: done + ' of ' + this.quota() + ' applications done today. ' + (this.quota() - done) + ' to go.', tag: 'jat-nudge' })
+        new Notification('DialledIn — quota check', { body: done + ' of ' + this.quota() + ' applications done today. ' + (this.quota() - done) + ' to go.', tag: 'jat-nudge' })
         break
       }
     }
@@ -479,7 +480,7 @@ export default class App extends React.Component {
     if (typeof Notification === 'undefined') return
     const p = await Notification.requestPermission()
     this.setState({ notifPerm: p })
-    if (p === 'granted') new Notification('Pursuit', { body: 'Reminders on. I’ll nudge you on weekdays until the day’s ' + this.quota() + ' are logged.' })
+    if (p === 'granted') new Notification('DialledIn', { body: 'Reminders on. I’ll nudge you on weekdays until the day’s ' + this.quota() + ' are logged.' })
   }
 
   onCsvFile = async (e) => {
@@ -629,7 +630,7 @@ export default class App extends React.Component {
       <div style={{ minHeight: '100vh', background: 'var(--color-bg)', color: 'var(--color-text)', fontFamily: 'var(--font-body)' }}>
         <div className="nav" style={{ maxWidth: 1160, margin: '0 auto', padding: '18px 24px 10px' }}>
           <div className="nav-brand" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <i className="ph ph-target" style={{ color: 'var(--color-accent)', fontSize: 20 }} />Pursuit
+            <Logo size={20} />DialledIn
           </div>
           <GooeyNav
             aria-label="Views"

@@ -1,18 +1,22 @@
-/* Pursuit's palette, lifted from src/nocturne.css so the popup reads as part
-   of the same product. Values are hard-coded rather than imported: the
-   extension must not depend on the web app's stylesheet loading. */
+/* DialledIn's palette, lifted from the brand block in src/app.css so the popup
+   reads as part of the same product. Values are hard-coded rather than
+   imported: the extension must not depend on the web app's stylesheet loading.
+
+   The popup is always dark. That is the Tentres AI palette as designed —
+   #ffb020 on #0a0a0a — so unlike the web app's light theme there is no need to
+   darken the accent for legibility: amber is 9.9:1 on the surface here. */
 :root {
-  --bg: #161826;
-  --surface: #232532;
-  --text: #e9e9ed;
-  --accent: #9184d9;
-  --accent-300: #d2cefd;
-  --accent-700: #5d5294;
-  --n300: #cfd3e5;
-  --n400: #b2b6ca;
-  --n500: #9397ab;
-  --n600: #75798c;
-  --line: #2e3142;
+  --bg: #0a0a0a;
+  --surface: #161616;
+  --text: #ffffff;
+  --accent: #ffb020;
+  --accent-300: #fcd088;
+  --accent-700: #9d5b00;
+  --n300: #d7d7d7;
+  --n400: #bebebe;
+  --n500: #a3a3a3;
+  --n600: #878787;
+  --line: #2e2e2e;
   --radius: 10px;
 }
 

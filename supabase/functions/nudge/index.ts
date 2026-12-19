@@ -109,7 +109,7 @@ Deno.serve(async () => {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       chat_id: chatId,
-      text: `Pursuit — ${done} of ${quota} done today. ${remaining} to go.`,
+      text: `DialledIn — ${done} of ${quota} done today. ${remaining} to go.`,
     }),
   })
 

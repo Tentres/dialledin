@@ -328,7 +328,7 @@ async function save(ev) {
     $('save-error').hidden = false
   } finally {
     $('save').disabled = false
-    $('save').textContent = 'Add to Pursuit'
+    $('save').textContent = 'Add to DialledIn'
   }
 }
 

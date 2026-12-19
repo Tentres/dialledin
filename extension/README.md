@@ -1,12 +1,12 @@
-# Pursuit — browser extension
+# DialledIn — browser extension
 
 A toolbar button that logs the job advert you are looking at straight into
-Pursuit, so applying and recording the application are one action instead of
+DialledIn, so applying and recording the application are one action instead of
 two.
 
 Click the target logo on any job page. The extension reads the advert, pulls
 out the details, shows them for you to correct, and writes the row to the same
-Supabase database the web app uses. It appears in Pursuit the next time you
+Supabase database the web app uses. It appears in DialledIn the next time you
 open or refresh it.
 
 ## Installing it
@@ -17,7 +17,7 @@ Chrome, Edge, Brave and Arc all take the same steps.
 2. Turn on **Developer mode** (top right).
 3. Click **Load unpacked** and choose this `extension` folder.
 4. Pin the target icon to the toolbar so it is one click away.
-5. Click it once and sign in with your Pursuit email and password. It stays
+5. Click it once and sign in with your DialledIn email and password. It stays
    signed in — the session refreshes itself.
 
 There is no build step. The folder is plain HTML, CSS and ES modules; what is

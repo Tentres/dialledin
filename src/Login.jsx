@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { supabase } from './supabase'
+import Logo from './Logo.jsx'
 
 export default function Login() {
   const [email, setEmail] = useState('')
@@ -23,7 +24,7 @@ export default function Login() {
     <div style={{ minHeight: '100vh', background: 'var(--color-bg)', color: 'var(--color-text)', fontFamily: 'var(--font-body)', display: 'grid', placeItems: 'center', padding: 'var(--space-4)' }}>
       <form className="dialog" style={{ width: 'min(380px, 100%)' }} onSubmit={onSubmit}>
         <div className="nav-brand" style={{ display: 'flex', alignItems: 'center', gap: 10, marginRight: 0 }}>
-          <i className="ph ph-target" style={{ color: 'var(--color-accent)', fontSize: 20 }} />Pursuit
+          <Logo size={20} />DialledIn
         </div>
         <div style={{ fontSize: 13, color: 'var(--color-neutral-400)', marginTop: -4 }}>Sign in to your tracker.</div>
         <div className="field">

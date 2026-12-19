@@ -1,11 +1,11 @@
-# Pursuit
+# DialledIn
 
 A single-user job application tracker. Logs applications with AI-assisted
 extraction from pasted job descriptions, checks each company against the GOV.UK
 register of licensed visa sponsors, and enforces a daily quota of 6 applications
 on weekdays with streak tracking and reminder nudges.
 
-Live at **https://tentres.github.io/pursuit/** — installable to a phone home
+Live at **https://tentres.github.io/dialledin/** — installable to a phone home
 screen as a PWA.
 
 ## Stack
@@ -28,8 +28,8 @@ npm install
 npm run dev
 ```
 
-The dev server serves the app under `/pursuit/` to match the production base
-path, so open http://localhost:5173/pursuit/.
+The dev server serves the app under `/dialledin/` to match the production base
+path, so open http://localhost:5173/dialledin/.
 
 `npm run build` produces `dist/`; `npm run lint` runs oxlint.
 
@@ -39,7 +39,7 @@ Pushing to `main` triggers `.github/workflows/deploy.yml`, which builds and
 publishes `dist/` to GitHub Pages. Pages must be set to **Source: GitHub
 Actions** in the repository settings.
 
-`vite.config.js` sets `base: '/pursuit/'` — this must match the repository name,
+`vite.config.js` sets `base: '/dialledin/'` — this must match the repository name,
 or the published assets will 404.
 
 ## Data and access

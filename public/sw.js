@@ -1,4 +1,4 @@
-const CACHE = 'pursuit-v1';
+const CACHE = 'dialledin-v1';
 
 self.addEventListener('install', () => self.skipWaiting());
 
