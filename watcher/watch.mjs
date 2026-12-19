@@ -262,10 +262,19 @@ async function handle(req) {
 // ---------------------------------------------------------------- loop
 
 let stopping = false
+let wake = null // resolves the poll sleep early, so a stop is not swallowed by it
+
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
+    // Without the wake, Ctrl-C or `kill` only takes effect when the current
+    // 30-second sleep happens to end, so a watcher looks like it ignored the
+    // signal. That cost real confusion once: two stale watchers appeared to
+    // survive being killed, kept claiming jobs, and failed them with stale
+    // settings while a correctly configured one sat idle.
+    if (stopping) process.exit(130) // second signal: go now
     log('stopping')
     stopping = true
+    if (wake) wake()
   })
 }
 
@@ -282,5 +291,14 @@ while (!stopping) {
   } catch (e) {
     log('poll failed:', e.message)
   }
-  await new Promise((r) => setTimeout(r, POLL_MS))
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, POLL_MS)
+    wake = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+  })
+  wake = null
 }
+
+log('stopped')
