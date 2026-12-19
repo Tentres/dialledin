@@ -50,18 +50,18 @@ function loadConfig() {
     if (!cfg[k]) die(`${CONFIG_PATH} is missing ${k}`)
   }
 
-  // `claude setup-token` issues a long-lived token and prints it once; it does
-  // not sign the CLI in, so `claude auth status` still reports loggedIn:false
-  // and every headless run dies with "OAuth session expired". The token has to
-  // arrive as an environment variable. Taking it from the config file rather
-  // than the shell matters under launchd, which loads no shell profile.
+  // Optional. Two ways to let the watcher authenticate:
+  //
+  //   1. `claude auth login` — stores a session in the macOS Keychain, which
+  //      the child process picks up on its own. Nothing needed here. Simplest,
+  //      but the session expires every so often and the run then dies with
+  //      "OAuth session expired and could not be refreshed".
+  //   2. `claude setup-token` — a token valid for a year, supplied as an
+  //      environment variable. Survives longer, which suits launchd, where
+  //      there is no shell profile and nobody watching.
+  //
+  // Start with 1. Move to 2 if expiry becomes a nuisance.
   cfg.CLAUDE_CODE_OAUTH_TOKEN ||= process.env.CLAUDE_CODE_OAUTH_TOKEN || ''
-  if (!cfg.CLAUDE_CODE_OAUTH_TOKEN) {
-    die(
-      `${CONFIG_PATH} is missing CLAUDE_CODE_OAUTH_TOKEN.\n` +
-        `Run: claude setup-token    then paste the token it prints into that file.`
-    )
-  }
   return cfg
 }
 
@@ -183,16 +183,25 @@ function runClaude(req) {
       {
         cwd: cfg.VAULT_DIR,
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: cfg.CLAUDE_CODE_OAUTH_TOKEN },
+        // Only set the token when there is one; an empty value would override
+        // the Keychain session the CLI would otherwise use by itself.
+        env: cfg.CLAUDE_CODE_OAUTH_TOKEN
+          ? { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: cfg.CLAUDE_CODE_OAUTH_TOKEN }
+          : process.env,
       }
     )
 
     // Failures get written to the error column, so scrub both secrets out of
     // anything captured before it can be stored or logged.
-    const scrub = (s) =>
-      s
-        .replaceAll(cfg.CLAUDE_CODE_OAUTH_TOKEN, '[redacted]')
-        .replaceAll(cfg.SUPABASE_SERVICE_ROLE_KEY, '[redacted]')
+    const scrub = (s) => {
+      let t = s.replaceAll(cfg.SUPABASE_SERVICE_ROLE_KEY, '[redacted]')
+      // Guard the replace: an empty needle would splice [redacted] between
+      // every character of the message.
+      if (cfg.CLAUDE_CODE_OAUTH_TOKEN) {
+        t = t.replaceAll(cfg.CLAUDE_CODE_OAUTH_TOKEN, '[redacted]')
+      }
+      return t
+    }
 
     let out = ''
     let err = ''
