@@ -251,9 +251,17 @@ function openSession(req, prompt) {
     '',
   ].join('\n'), { mode: 0o700 })
 
-  spawn('osascript', ['-e',
-    `tell application "Terminal" to do script "bash ${launcher}"`,
-  ], { stdio: 'ignore', detached: true }).unref()
+  // `open`, not osascript. Driving Terminal by Apple Event needs Automation
+  // permission, and a launchd agent cannot be granted it: there is nobody to
+  // show the prompt to, so it fails silently. That is exactly what happened on
+  // the first real push: the watcher logged "started this week's session" and
+  // no window ever appeared. `open` goes through LaunchServices instead and
+  // needs no such permission. -g keeps it off the front, so it waits for him
+  // rather than interrupting.
+  spawn('open', ['-g', '-a', 'Terminal', launcher], {
+    stdio: 'ignore',
+    detached: true,
+  }).unref()
 
   return { id, resuming }
 }
