@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.tentres.dialledin.watcher</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <!-- The Homebrew symlink, not the versioned Cellar path, so a node
+         upgrade does not silently stop the watcher. -->
+    <string>/usr/local/bin/node</string>
+    <string>/Users/samuelwaamah/Job Tracker Environment/pursuit/watcher/watch.mjs</string>
+  </array>
+
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+
+  <!-- claude lives in ~/.local/bin, which launchd does not have on PATH. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/Users/samuelwaamah/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+
+  <key>StandardOutPath</key>
+  <string>/Users/samuelwaamah/Library/Logs/dialledin-watcher.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/samuelwaamah/Library/Logs/dialledin-watcher.log</string>
+</dict>
+</plist>
