@@ -48,16 +48,24 @@ function storable(tok) {
 
 // ---------- auth ----------
 
-export async function signIn(email, password) {
-  const res = await fetch(AUTH + '/token?grant_type=password', {
+function authFetch(path, payload) {
+  return fetch(AUTH + path, {
     method: 'POST',
     headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify(payload),
   })
+}
+
+// Both sign-in routes end the same way: check the token really belongs to the
+// owner, then store it. The ownership check is a courtesy, not a security
+// boundary — RLS is what actually stops one account reading another's rows —
+// but it turns "every request mysteriously returns nothing" into one clear
+// message at the point the mistake was made.
+async function finish(res, fallbackMessage, rewrite) {
   const body = await res.json().catch(() => ({}))
   if (!res.ok) {
-    const msg = body.error_description || body.msg || body.message || 'Sign-in failed'
-    throw new Error(/invalid login/i.test(msg) ? 'Wrong email or password.' : msg)
+    const msg = body.error_description || body.msg || body.message || fallbackMessage
+    throw new Error(rewrite(msg) || msg)
   }
   if (body.user?.id !== OWNER_ID) {
     throw new Error('That account is not the owner of this tracker.')
@@ -65,6 +73,41 @@ export async function signIn(email, password) {
   const session = storable(body)
   await putSession(session)
   return session
+}
+
+// Ask for a six-digit code by email. create_user: false matters — without it
+// a typo in the address would silently create an account instead of saying
+// the address is wrong.
+//
+// Whether the email actually contains a code depends on the Magic Link
+// template in Supabase including {{ .Token }}. A template that only has the
+// link will send a link, and there will be no code to type.
+export async function sendCode(email) {
+  const res = await authFetch('/otp', { email, create_user: false })
+  if (res.ok) return true
+  const body = await res.json().catch(() => ({}))
+  const msg = body.error_description || body.msg || body.message || 'Could not send a code'
+  if (/rate|seconds|too many/i.test(msg)) {
+    throw new Error('A code was sent recently. Wait a minute, then try again.')
+  }
+  if (/signups not allowed|not found|invalid/i.test(msg)) {
+    throw new Error('No account for that email address.')
+  }
+  throw new Error(msg)
+}
+
+// type: 'email' is the one-time-code grant. The code is single use and short
+// lived; Supabase decides how short, not us.
+export async function signInWithCode(email, token) {
+  const res = await authFetch('/verify', { email, token: token.trim(), type: 'email' })
+  return finish(res, 'Could not check that code', (msg) =>
+    /expired|invalid/i.test(msg) ? 'That code is wrong or has expired. Ask for a new one.' : '')
+}
+
+export async function signIn(email, password) {
+  const res = await authFetch('/token?grant_type=password', { email, password })
+  return finish(res, 'Sign-in failed', (msg) =>
+    /invalid login/i.test(msg) ? 'Wrong email or password.' : '')
 }
 
 async function refresh(session) {

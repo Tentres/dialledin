@@ -1,5 +1,5 @@
 import { APP_URL } from './config.js'
-import { getSession, signIn, signOut, analyse, checkSponsor, findDuplicate, insertApplication } from './api.js'
+import { getSession, signIn, sendCode, signInWithCode, signOut, analyse, checkSponsor, findDuplicate, insertApplication } from './api.js'
 import { scrapeJob } from './scrape.js'
 
 const $ = (id) => document.getElementById(id)
@@ -333,27 +333,86 @@ async function save(ev) {
 }
 
 // ---------- wiring ----------
+// Sign-in has three states. 'code' asks for an email address, 'entry' asks
+// for the code that was emailed to it, 'password' is the fallback for when
+// the code does not arrive — which it will not unless Supabase's Magic Link
+// template includes {{ .Token }}, so the fallback is not decoration.
+let authMode = 'code'
+
+function renderAuth() {
+  const entry = authMode === 'entry'
+  const pass = authMode === 'password'
+
+  $('auth-lede').textContent = entry
+    ? 'Check your email and type the code.'
+    : pass ? 'Sign in with your password.' : 'Sign in to your tracker.'
+
+  $('auth-email').parentElement.hidden = entry
+  $('auth-code-field').hidden = !entry
+  $('auth-password-field').hidden = !pass
+  $('auth-password').required = pass
+  $('auth-code').required = entry
+
+  $('auth-submit').textContent = entry ? 'Sign in' : pass ? 'Sign in' : 'Email me a code'
+  $('auth-toggle').hidden = entry
+  $('auth-toggle').textContent = pass ? 'Email me a code instead' : 'Use my password instead'
+  $('auth-restart').hidden = !entry
+  $('auth-error').hidden = true
+  $('auth-note').hidden = !entry
+  if (entry) $('auth-note').textContent = 'The code is single use and expires shortly.'
+  ;(entry ? $('auth-code') : $('auth-email')).focus()
+}
+
+function authFail(message) {
+  $('auth-error').textContent = message
+  $('auth-error').hidden = false
+}
+
 $('auth-form').addEventListener('submit', async (ev) => {
   ev.preventDefault()
-  const btn = ev.target.querySelector('button')
+  const btn = $('auth-submit')
+  const label = btn.textContent
   btn.disabled = true
+  btn.textContent = 'Working…'
   $('auth-error').hidden = true
+  const email = $('auth-email').value.trim()
   try {
-    await signIn($('auth-email').value.trim(), $('auth-password').value)
+    if (authMode === 'code') {
+      await sendCode(email)
+      authMode = 'entry'
+      renderAuth()
+      return
+    }
+    if (authMode === 'entry') await signInWithCode(email, $('auth-code').value)
+    else await signIn(email, $('auth-password').value)
     $('auth-password').value = ''
+    $('auth-code').value = ''
     $('signout').hidden = false
     run()
   } catch (e) {
-    $('auth-error').textContent = e.message
-    $('auth-error').hidden = false
+    authFail(e.message)
   } finally {
     btn.disabled = false
+    if (btn.textContent === 'Working…') btn.textContent = label
   }
+})
+
+$('auth-toggle').addEventListener('click', () => {
+  authMode = authMode === 'password' ? 'code' : 'password'
+  renderAuth()
+})
+
+$('auth-restart').addEventListener('click', () => {
+  $('auth-code').value = ''
+  authMode = 'code'
+  renderAuth()
 })
 
 $('signout').addEventListener('click', async () => {
   await signOut()
   $('signout').hidden = true
+  authMode = 'code'
+  renderAuth()
   show('view-auth')
 })
 
@@ -392,7 +451,7 @@ $('f-company').addEventListener('input', () => {
 
 // ---------- boot ----------
 getSession().then(session => {
-  if (!session) { show('view-auth'); return }
+  if (!session) { renderAuth(); show('view-auth'); return }
   $('signout').hidden = false
   run()
 })

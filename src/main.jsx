@@ -1,3 +1,6 @@
+// First, deliberately: it reads the URL hash, and importing the Supabase
+// client consumes and clears it. ES module imports evaluate in source order.
+import './recovery.js'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import '@phosphor-icons/web/regular'

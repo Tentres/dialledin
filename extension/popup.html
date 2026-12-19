@@ -15,18 +15,33 @@
 
   <!-- Sign in -->
   <section id="view-auth" class="view" hidden>
-    <p class="lede">Sign in to your tracker.</p>
+    <p class="lede" id="auth-lede">Sign in to your tracker.</p>
     <form id="auth-form" class="stack">
       <label class="field">
         <span>Email</span>
         <input id="auth-email" type="email" autocomplete="username" required />
       </label>
-      <label class="field">
+
+      <!-- Password is the fallback, not the default: the emailed code needs
+           nothing remembered. Hidden rather than removed so the browser's own
+           password manager can still fill it when it is shown. -->
+      <label class="field" id="auth-password-field" hidden>
         <span>Password</span>
-        <input id="auth-password" type="password" autocomplete="current-password" required />
+        <input id="auth-password" type="password" autocomplete="current-password" />
       </label>
+
+      <label class="field" id="auth-code-field" hidden>
+        <span>Six-digit code</span>
+        <input id="auth-code" type="text" inputmode="numeric" autocomplete="one-time-code"
+          maxlength="8" placeholder="123456" />
+      </label>
+
       <p id="auth-error" class="error" hidden></p>
-      <button class="btn primary block" type="submit">Sign in</button>
+      <p id="auth-note" class="lede" hidden></p>
+
+      <button class="btn primary block" type="submit" id="auth-submit">Email me a code</button>
+      <button class="link block" type="button" id="auth-toggle">Use my password instead</button>
+      <button class="link block" type="button" id="auth-restart" hidden>Use a different email</button>
     </form>
   </section>
 

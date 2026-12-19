@@ -108,7 +108,9 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.7); cur
   text-decoration: none;
   white-space: nowrap;
 }
-.btn.primary { background: var(--accent); color: #15131f; }
+/* Black ink on brand amber, 10.8:1 — the same pairing the web app's primary
+   button uses, and the one tentresai.com itself specifies as --on-accent. */
+.btn.primary { background: var(--accent); color: #0a0a0a; }
 .btn.primary:hover { background: var(--accent-300); }
 .btn.primary:disabled { opacity: 0.55; cursor: default; }
 .btn.ghost { background: transparent; color: var(--n300); border-color: var(--line); }
@@ -126,6 +128,9 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.7); cur
   align-self: flex-start;
 }
 .link:hover { text-decoration: underline; }
+/* `.block` is defined on .btn; the sign-in screen's secondary actions are
+   links rather than buttons, and want the same full-width centring. */
+.link.block { align-self: stretch; text-align: center; padding: 2px 0; }
 
 /* ---------- busy ---------- */
 .busy { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 34px 0 40px; }
