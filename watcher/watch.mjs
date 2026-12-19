@@ -49,6 +49,19 @@ function loadConfig() {
   for (const k of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'VAULT_DIR']) {
     if (!cfg[k]) die(`${CONFIG_PATH} is missing ${k}`)
   }
+
+  // `claude setup-token` issues a long-lived token and prints it once; it does
+  // not sign the CLI in, so `claude auth status` still reports loggedIn:false
+  // and every headless run dies with "OAuth session expired". The token has to
+  // arrive as an environment variable. Taking it from the config file rather
+  // than the shell matters under launchd, which loads no shell profile.
+  cfg.CLAUDE_CODE_OAUTH_TOKEN ||= process.env.CLAUDE_CODE_OAUTH_TOKEN || ''
+  if (!cfg.CLAUDE_CODE_OAUTH_TOKEN) {
+    die(
+      `${CONFIG_PATH} is missing CLAUDE_CODE_OAUTH_TOKEN.\n` +
+        `Run: claude setup-token    then paste the token it prints into that file.`
+    )
+  }
   return cfg
 }
 
@@ -167,13 +180,24 @@ function runClaude(req) {
         'Grep',
         'Bash',
       ],
-      { cwd: cfg.VAULT_DIR, stdio: ['ignore', 'pipe', 'pipe'] }
+      {
+        cwd: cfg.VAULT_DIR,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: cfg.CLAUDE_CODE_OAUTH_TOKEN },
+      }
     )
+
+    // Failures get written to the error column, so scrub both secrets out of
+    // anything captured before it can be stored or logged.
+    const scrub = (s) =>
+      s
+        .replaceAll(cfg.CLAUDE_CODE_OAUTH_TOKEN, '[redacted]')
+        .replaceAll(cfg.SUPABASE_SERVICE_ROLE_KEY, '[redacted]')
 
     let out = ''
     let err = ''
-    child.stdout.on('data', (d) => (out += d))
-    child.stderr.on('data', (d) => (err += d))
+    child.stdout.on('data', (d) => (out += scrub(String(d))))
+    child.stderr.on('data', (d) => (err += scrub(String(d))))
 
     const timer = setTimeout(() => {
       child.kill('SIGKILL')
