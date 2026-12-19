@@ -199,7 +199,9 @@ details summary {
   width: 40px; height: 40px;
   border-radius: 50%;
   background: var(--accent);
-  color: #15131f;
+  /* Matches .btn.primary. Was #15131f, left behind by the purple-era palette
+     when the rest of the ink moved to the Tentres ground colour. */
+  color: #0a0a0a;
   display: grid;
   place-items: center;
   font-size: 20px;

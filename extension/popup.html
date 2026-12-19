@@ -147,9 +147,14 @@
   <section id="view-done" class="view done" hidden>
     <div class="tick">✓</div>
     <p id="done-text"></p>
-    <!-- Repeated here because tailoring a CV is what you do straight after
-         logging the application, and by then the form is out of reach. -->
-    <button id="copy-jd-done" class="btn primary" type="button">Copy description</button>
+    <!-- Tailoring a CV is what you do straight after logging the application,
+         and by then the form is out of reach, so both routes live here.
+         Push hands it to the watcher; Copy is the manual fallback for when the
+         watcher is not running or you want to paste it somewhere else. -->
+    <p id="push-error" class="error" hidden></p>
+    <button id="push-claude" class="btn primary block" type="button"
+      title="Queue this advert for Claude Code to tailor a CV against. You get a notification when the document is ready to review.">Push to Claude</button>
+    <button id="copy-jd-done" class="btn ghost block" type="button">Copy description</button>
     <div class="row">
       <a id="open-app" class="btn ghost" target="_blank" rel="noopener noreferrer">Open DialledIn</a>
       <button id="again" class="btn ghost">Log another</button>

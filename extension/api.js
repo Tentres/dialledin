@@ -244,3 +244,23 @@ export async function insertApplication(row) {
   const rows = await res.json()
   return rows[0]
 }
+
+// Puts a CV request on the queue that the local watcher drains. The watcher
+// runs Claude Code with the job-applicant skill, drops a .docx into the vault,
+// and fires a Mac notification. Nothing happens here if that watcher is not
+// running: the row simply waits, which is the behaviour we want.
+export async function queueCvRequest(row) {
+  const res = await authed(REST + '/cv_requests', {
+    method: 'POST',
+    headers: { Prefer: 'return=representation' },
+    // Only one target is implemented, but the column exists so a second one
+    // later is a value rather than a migration.
+    body: JSON.stringify({ ...row, target: 'claude-code' }),
+  })
+  if (!res.ok) {
+    const detail = await res.text()
+    throw new Error(detail.slice(0, 200) || `Could not queue that (${res.status})`)
+  }
+  const rows = await res.json()
+  return rows[0]
+}

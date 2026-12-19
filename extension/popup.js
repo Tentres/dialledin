@@ -1,5 +1,5 @@
 import { APP_URL } from './config.js'
-import { getSession, signIn, sendCode, signInWithCode, signOut, analyse, checkSponsor, findDuplicate, insertApplication } from './api.js'
+import { getSession, signIn, sendCode, signInWithCode, signOut, analyse, checkSponsor, findDuplicate, insertApplication, queueCvRequest } from './api.js'
 import { scrapeJob } from './scrape.js'
 
 const $ = (id) => document.getElementById(id)
@@ -289,7 +289,47 @@ function wireCopy(id) {
   })
 }
 
+// ---------- push to Claude ----------
+// Writes a row to cv_requests. A watcher on the Mac picks it up within 30
+// seconds, runs the job-applicant skill, and notifies when the .docx is ready.
+//
+// On success the button stays disabled rather than resetting: a second press
+// would queue a second run of the same advert, which costs a second lot of
+// tokens for a document you already have. Reopening the popup clears it.
+function wirePush(id) {
+  const btn = $(id)
+  if (!btn) return
+  btn.addEventListener('click', async () => {
+    const label = btn.textContent
+    btn.disabled = true
+    btn.textContent = 'Queueing…'
+    $('push-error').hidden = true
+
+    try {
+      await queueCvRequest({
+        application_id: savedId,
+        role: $('f-role').value.trim(),
+        company: $('f-company').value.trim(),
+        link: $('f-link').value.trim() || null,
+        // The brief, not the raw page: your corrections to the form are in it.
+        description: buildBrief(),
+      })
+      btn.textContent = 'Claude is on it ✓'
+    } catch (e) {
+      $('push-error').textContent = e.message || 'Could not queue that.'
+      $('push-error').hidden = false
+      btn.textContent = label
+      btn.disabled = false
+    }
+  })
+}
+
 // ---------- saving ----------
+// The id of the application just logged, so a CV request can point at it.
+// Null until something is saved, which is fine: the queue row carries the role
+// and company anyway, so an unlinked request still makes sense on its own.
+let savedId = null
+
 async function save(ev) {
   ev.preventDefault()
   const role = $('f-role').value.trim()
@@ -301,7 +341,7 @@ async function save(ev) {
   $('save-error').hidden = true
 
   try {
-    await insertApplication({
+    const saved = await insertApplication({
       role,
       company,
       link: $('f-link').value.trim(),
@@ -321,6 +361,11 @@ async function save(ev) {
       // history reconstructed after the fact.
       source: 'logged',
     })
+    // Kept so a queued CV request links back to the application it is for.
+    savedId = saved?.id ?? null
+    $('push-claude').disabled = false
+    $('push-claude').textContent = 'Push to Claude'
+    $('push-error').hidden = true
     $('done-text').textContent = `${role} at ${company} is in your tracker.`
     show('view-done')
   } catch (e) {
@@ -441,6 +486,7 @@ $('again').addEventListener('click', run)
 $('open-app').href = APP_URL
 wireCopy('copy-jd')
 wireCopy('copy-jd-done')
+wirePush('push-claude')
 
 // Re-check the sponsor register and for duplicates if the company is corrected.
 let debounce
